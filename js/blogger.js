@@ -111,6 +111,8 @@
           /* ⚠️ 사진 보기·받기도 잠그면 안 됩니다 — 무엇을 바꾸는 게 아니라 보는 것입니다.
              잠가 두어서 관리자가 블로거 화면에서 사진을 못 보고 ZIP 도 못 받았습니다. */
           if (el.matches && el.matches('[data-getpics],[data-zippics]')) return;
+          /* 영상 [다시 보기] · [영상 보기]도 보는 것뿐이라 잠그지 않습니다 (11/30) */
+          if (el.matches && el.matches('[data-play][data-view]')) return;
           el.disabled = true;
         });
     });
@@ -481,7 +483,7 @@
      예전에는 「봤습니다」 버튼 하나로 끝나서 안 보고도 누를 수 있었습니다.
      지금은 ① 이 페이지 안에서 영상이 재생되고 ② 실제로 본 시간을 재고
      ③ 요약을 직접 써서 내면 ④ 관리자·검수자가 읽고 통과시켜야 이수됩니다. */
-  var PASTED = {}, PASTETXT = {}, OPEN = null, TICK = null;
+  var PASTED = {}, PASTETXT = {}, OPEN = null, TICK = null, VIEWONLY = false;
 
   /* ── 붙여넣기 표시 ──
      ⚠️ 예전엔 한 번 붙여넣으면 **영영 표시가 남았습니다.** 지우고 손으로 다시 써도
@@ -583,19 +585,33 @@
   function needSec(m) { return Math.round(fullSec(m) * 0.7); }
   function matOf(id) { return MATS.filter(function (m) { return m.id === id; })[0]; }
 
+  /* 🔴 보기만 하는 영상 (2026-11-30 · 블로그-1130-1)
+     이수 완료된 영상 · 교육 면제받은 분의 영상은 [다시 보기] / [영상 보기]로 영상만 펼칩니다.
+     요약 칸 · 확인 질문 · [요약 내기]를 안 띄우고, 본 시간도 새로 재지 않습니다.
+     서버에 아무것도 보내지 않으므로 이수 기록 · 본 시간 · 낸 요약은 그대로입니다.
+     (예전엔 이수하면 ✓ 칩만 남아 영상을 다시 열 길이 없었습니다) */
+  function viewOnly(m) {
+    var g = progOf(m.id);
+    return !!((g && g.status === 'approved') || (A.ME && A.ME.edu_exempt));
+  }
+
   function matRow(m) {
     var g = progOf(m.id);
     var st = g ? g.status : '';
+    var vo = viewOnly(m);
     var tag = st === 'approved' ? '<span style="color:var(--ok)">이수 완료</span>'
       : st === 'submitted' ? '<span style="color:var(--wait)">요약 냄 · 확인 기다리는 중</span>'
-        : st === 'rejected' ? '<b style="color:var(--bad)">다시 써 주세요</b>'
+        : st === 'rejected' && !vo ? '<b style="color:var(--bad)">다시 써 주세요</b>'
+          : vo ? '<span>교육 면제 · 보고 싶으실 때 보시면 됩니다</span>'
           : '<span style="color:var(--wait)">아직 안 보셨습니다</span>';
     return '<div class="mat">' + A.vidThumb(m.url) + '<div style="flex:1;min-width:150px">'
       + '<h4>' + esc(m.title)
       + (m.required && !(m.skip_if_t1 && cameT1()) ? ' <span class="chip c-bad">필수</span>' : '')
       + (m.skip_if_t1 && cameT1() ? ' <span class="chip c-ok">1차 줌을 들으셔서 안 보셔도 됩니다</span>' : '') + '</h4>'
       + '<div class="meta">' + (m.minutes ? m.minutes + '분 · ' : '') + tag + '</div></div>'
-      + (st === 'approved' ? '<span class="chip c-ok">✓</span>'
+      + (vo ? (st === 'approved' ? '<span class="chip c-ok">✓</span> ' : '')
+        + '<button class="btn btn-s" data-play="' + m.id + '" data-view="1">'
+        + (OPEN === m.id ? '접기' : st === 'approved' ? '다시 보기' : '영상 보기') + '</button>'
         : '<button class="btn btn-a btn-s" data-play="' + m.id + '">'
         + (OPEN === m.id ? '접기' : st === 'rejected' ? '다시 하기' : '영상 보고 요약 쓰기') + '</button>')
       + '</div>'
@@ -609,6 +625,26 @@
     OPEN = id;
     var g = progOf(id), vid = ytId(m.url), dm = vid ? '' : dmId(m.url), box = $('mo-' + id);
     if (!box) return;
+    VIEWONLY = viewOnly(m);
+
+    if (VIEWONLY) {
+      box.innerHTML =
+        (vid ? '<div class="ytwrap" id="mp-' + id + '"><div id="ytp-' + id + '"></div></div>'
+          : dm ? '<div class="ytwrap" id="mp-' + id + '"><iframe src="https://geo.dailymotion.com/player.html?video='
+          + encodeURIComponent(dm) + '" allowfullscreen'
+          + ' allow="autoplay; fullscreen; picture-in-picture; web-share"'
+          + ' referrerpolicy="strict-origin"></iframe></div>'
+          : '<div class="note warn" id="mp-' + id + '">여기서 바로 못 트는 영상입니다. '
+          + '<a href="' + esc(m.url) + '" target="_blank" rel="noopener">자료 열기 ↗</a></div>')
+        + '<div class="mono" style="margin-top:6px">'
+        + (g && g.status === 'approved' ? '다시 보시는 중입니다. 이수 기록과 내신 요약은 그대로 남습니다.'
+          : '보고 싶으실 때 보시면 됩니다. 요약은 내지 않으셔도 됩니다.') + '</div>';
+      killPlayer();
+      if (vid) mountPlayer(id, vid);
+      if (!keep) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      lockPreview();
+      return;
+    }
 
     box.innerHTML =
       (vid
@@ -699,7 +735,7 @@
   function startTick() {
     if (TICK) return;
     TICK = setInterval(function () {
-      if (!OPEN) return;
+      if (!OPEN || VIEWONLY) return;                       /* 다시 보기는 본 시간을 새로 재지 않습니다 (11/30) */
       var scr = document.querySelector('.screen[data-screen="b-edu"]');
       if (!scr || !scr.classList.contains('on')) return;
       if (!$('mp-' + OPEN)) return;
