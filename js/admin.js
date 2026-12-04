@@ -770,7 +770,7 @@
                     + practiceDone(p.id) + '/' + practiceNeed() + '</span>'
                   : practiceExempt(p.id)
                   ? ' <span class="chip c-wait" title="관리자가 풀어 준 사람입니다">연습 면제</span>' : '')
-            : '<span class="chip c-wait">미완</span>') + '</td>'
+            : '<span class="chip c-wait">미완</span>') + practiceTakenChip(p.id) + '</td>'
           + '<td><div class="row">'
           + '<select class="inp" style="width:auto;padding:4px 8px;font-size:12px" data-lv="' + p.id + '">' + opts + '</select>'
           + '<button class="btn btn-s" data-openpm="' + p.id + '">검수자·관리자로 ↑</button>'
@@ -1137,6 +1137,15 @@
   }
   function practiceExempt(pid) {
     return !!((PRAC[pid] || {}).exempt);
+  }
+  /* 맡은 연습글(취소 뺀 전부) / 기준 — 서버 blogger_practice_taken · blog_practice_need 그대로 (2026-12-04 · 블로그-1204-1)
+     기준을 채우면 [나눠 맡기기]는 한 번 묻고, [자동으로 나눠 주기]는 건너뜁니다 */
+  function practiceTakenChip(pid) {
+    var st = PRAC[pid]; if (!st || !st.taken) return '';
+    var need = st.need || practiceNeed();
+    return ' <span class="chip ' + (st.taken > need ? 'c-bad' : st.taken === need ? 'c-ok' : 'c-wait') + '"'
+      + ' title="맡은 연습글 ' + st.taken + '편(취소 뺀 전부 · 올린 것 ' + (st.done || 0) + '편) / 기준 ' + need + '편. '
+      + '기준을 채우면 나눠 맡기기는 한 번 묻고, 자동으로 나눠 주기는 건너뜁니다">연습 ' + st.taken + '/' + need + '</span>';
   }
   /* 주문을 소개한 영업실장 이름 — 커미션이 왜 잡혔는지 주문에서 바로 보이게 (계약서 제7조) */
   function partnerName(pid) {
@@ -3842,6 +3851,7 @@
       try {
         var r = await A.rpc('posts_auto_assign', { p_posts: ids, p_pool: pool.length ? pool : null });
         A.toast((r.assigned || 0) + '편을 나눠줬습니다');
+        autoLeftToast(ids.length, r.assigned);
         await A.loadAdmin(); renderRvAssign();
       } catch (e) { A.toast('실패: ' + e.message); }
       this.disabled = false;
@@ -3851,9 +3861,8 @@
       if (!ids.length || !who.length) { A.toast('리뷰와 사람을 고르세요'); return; }
       this.disabled = true;
       try {
-        var n = await A.rpc('posts_assign', { p_posts: ids, p_bloggers: who });
-        A.toast(n + '편을 맡겼습니다');
-        await A.loadAdmin(); renderRvAssign();
+        var n = await assignPosts(ids, who);
+        if (n !== null) { A.toast(n + '편을 맡겼습니다'); await A.loadAdmin(); renderRvAssign(); }
       } catch (e) { A.toast('실패: ' + e.message); }
       this.disabled = false;
     };
@@ -4419,9 +4428,8 @@
     e.preventDefault(); d.classList.remove('over');
     var posts = DRAG.slice(); DRAG = [];
     try {
-      var n = await A.rpc('posts_assign', { p_posts: posts, p_bloggers: [d.dataset.drop] });
-      A.toast(n + '편을 맡겼습니다');
-      await A.loadAdmin();
+      var n = await assignPosts(posts, [d.dataset.drop]);
+      if (n !== null) { A.toast(n + '편을 맡겼습니다'); await A.loadAdmin(); }
     } catch (err) { A.toast('실패: ' + err.message); }
   });
 
@@ -4480,9 +4488,8 @@
     if (photoTagStop(picked('pk-post'))) return;
     this.disabled = true;
     try {
-      var n = await A.rpc('posts_assign', { p_posts: picked('pk-post'), p_bloggers: picked('pk-ppl') });
-      A.toast(n + '편을 나눠줬습니다. 마감은 배정일 + 7일입니다');
-      await A.loadAdmin();
+      var n = await assignPosts(picked('pk-post'), picked('pk-ppl'));
+      if (n !== null) { A.toast(n + '편을 나눠줬습니다. 마감은 배정일 + 7일입니다'); await A.loadAdmin(); }
     } catch (e) { A.toast('실패: ' + e.message); }
     this.disabled = false;
   };
@@ -4505,6 +4512,7 @@
         return (p.wants ? '★' : '') + p.name + ' ' + p.month + '편';
       }).join(' · ');
       A.toast(r.assigned + '편을 나눠줬습니다');
+      autoLeftToast(posts.length, r.assigned);
       if (who) A.toast('이번 달 ' + who);
       await A.loadAdmin();
     } catch (e) { A.toast('실패: ' + e.message); }
@@ -5349,6 +5357,49 @@
   /* 회수 사유 + 「이 업체 글 다시 주지 않기」를 한 창에서 받습니다 (2026-11-24 · 블로그-1124-1).
      🔴 체크는 기본으로 «꺼짐»입니다. 블로거가 «이런 글은 안 쓰겠다»며 돌려줄 때 켭니다.
      돌려주는 값 : { why, block } · 그만두면 null */
+  /* ── 연습글은 한 사람에게 기준 편수(blog_practice_need)까지 (2026-12-04 · 블로그-1204-1) ──
+     서버 posts_assign 이 넘기게 되는 사람이 있으면 'PRACTICE_CAP|' 로 시작하는 오류를 냅니다.
+     그때 한 번 묻고, [그래도 맡기기]를 눌렀을 때만 p_force 로 다시 부릅니다.
+     🔴 기준 숫자는 화면에 박지 않습니다 — 서버가 적어 준 문구를 그대로 보여 줍니다.
+     돌려주는 값 : 맡긴 편수 · 그만두면 null */
+  async function assignPosts(posts, who) {
+    try {
+      return await A.rpc('posts_assign', { p_posts: posts, p_bloggers: who });
+    } catch (e) {
+      var m = String(e.message || '');
+      if (m.indexOf('PRACTICE_CAP|') !== 0) throw e;
+      if (!(await practiceCapAsk(m.slice('PRACTICE_CAP|'.length)))) { A.toast('맡기지 않았습니다'); return null; }
+      return await A.rpc('posts_assign', { p_posts: posts, p_bloggers: who, p_force: true });
+    }
+  }
+  function practiceCapAsk(msg) {
+    return new Promise(function (done) {
+      var w = document.createElement('div');
+      w.className = 'picwrap on';
+      w.innerHTML = '<div class="picbox" style="max-width:520px;margin:10vh auto 0">'
+        + '<div class="pichead"><b>연습글 기준을 넘습니다</b></div>'
+        + '<div style="padding:16px 18px">'
+        + '<div style="white-space:pre-line;line-height:1.7">' + esc(msg) + '</div>'
+        + '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px">'
+        + '<button class="btn" id="pcNo">그만두기</button>'
+        + '<button class="btn btn-p" id="pcYes">그래도 맡기기</button></div>'
+        + '</div></div>';
+      document.body.appendChild(w);
+      function close(v) { document.removeEventListener('keydown', key); w.remove(); done(v); }
+      function key(e) { if (e.key === 'Escape') close(false); }
+      document.addEventListener('keydown', key);
+      w.querySelector('#pcNo').onclick = function () { close(false); };
+      w.querySelector('#pcYes').onclick = function () { close(true); };
+      w.onclick = function (e) { if (e.target === w) close(false); };
+      w.querySelector('#pcNo').focus();
+    });
+  }
+  /* 자동으로 나눠 줄 때 받을 사람이 없어 남은 글 — 업체 제외 · 연습글 기준 등 (서버가 건너뜀) */
+  function autoLeftToast(asked, got) {
+    var left = asked - (got || 0);
+    if (left > 0) A.toast(left + '편은 받을 수 있는 사람이 없어 남겨 뒀습니다(이 업체 제외 · 연습글 기준을 채운 사람은 건너뜁니다)');
+  }
+
   function recallAsk(name, acad, already) {
     return new Promise(function (done) {
       var w = document.createElement('div');
