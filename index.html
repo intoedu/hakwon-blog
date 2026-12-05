@@ -14,7 +14,7 @@
      GitHub Pages 가 cache-control: max-age=600 을 주어서, 이것이 없으면 고친 뒤
      10분 동안 옛 화면이 보입니다. 🔑 js/ 나 app.css 를 고치면 이 번호도 같이 올리세요. -->
 <link rel="stylesheet" href="fonts/pretendard/pretendard.css?v=1.3.9">
-<link rel="stylesheet" href="app.css?v=261204a">
+<link rel="stylesheet" href="app.css?v=261205a">
 </head>
 <body>
 
@@ -1193,14 +1193,18 @@
         <p>글 한 편이 한 줄입니다. 어디까지 갔는지 보고, 늦는 글을 찾습니다.</p></div></div>
       <div class="row" style="margin-bottom:10px">
         <select class="inp" id="pgOrder" style="width:auto;flex:1;min-width:180px"></select>
+        <select class="inp" id="pgComm" style="width:auto;flex:1;min-width:150px" title="담당 블로거의 공동체로 거릅니다. 담당자 미정 글은 공동체를 고르면 빠집니다"><option value="">전체 공동체</option></select>
         <input class="inp" id="pgQ" style="width:auto;flex:1;min-width:140px" placeholder="검색어나 이름으로 찾기">
         <button class="btn btn-a" id="btnExport"><i class="ic i-file-text"></i> 자료로 내보내기</button>
+        <button class="btn" id="btnKakao" title="지금 거른 목록을 블로거별로 묶은 글로 복사합니다. 전화번호 · 이메일은 넣지 않습니다"><i class="ic i-clipboard-copy"></i> 카톡으로 보낼 글 복사</button>
       </div>
       <div class="chipbar" id="pgStatus"></div>
       <div class="note" style="margin-bottom:14px">
         <b>[자료로 내보내기]</b> 를 누르면 지금 보이는 목록이 그대로 파일로 저장됩니다.
         구글 스프레드시트에서 <b>파일 → 가져오기</b> 로 열면 표가 됩니다. 엑셀에서도 바로 열립니다.
-        업체에 보여드릴 때 이 파일을 쓰시면 됩니다.
+        업체에 보여드릴 때 이 파일을 쓰시면 됩니다.<br>
+        <b>[카톡으로 보낼 글 복사]</b> 는 지금 거른 목록을 블로거별로 묶어 글로 복사합니다(안 끝난 글 먼저 · 확인 끝난 글은 뺌).
+        공동체를 골라 두고 누르면 그 공동체 검수자 · 대표님께 그대로 붙여 보내실 수 있습니다. 이름 · 업체 · 글 번호 · 검색어 · 단계 · 날짜만 들어갑니다.
       </div>
       <div class="grid g5" id="pgStats" style="margin-bottom:16px"></div>
       <div id="pgLate"></div>
@@ -1518,10 +1522,10 @@
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/core.js?v=261204a"></script>
-<script src="js/gate.js?v=261204a"></script>
-<script src="js/admin.js?v=261204a"></script>
-<script src="js/blogger.js?v=261204a"></script>
+<script src="js/core.js?v=261205a"></script>
+<script src="js/gate.js?v=261205a"></script>
+<script src="js/admin.js?v=261205a"></script>
+<script src="js/blogger.js?v=261205a"></script>
 <script>ESC.boot();</script>
 </body>
 </html>

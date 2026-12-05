@@ -195,6 +195,7 @@
       }).join('') || '<option value="">주문이 없습니다</option>';
       if (k1 && A.ORDERS.some(function (o) { return o.id === k1; })) el1.value = k1;
     }
+    var keepPgOrder = $('pgOrder').value;     /* 다시 채워도 고른 업체를 그대로 둡니다 (12/5 · 공동체 칸과 함께 거르므로) */
     $('pgOrder').innerHTML = '<option value="">전체 주문</option>'
       + A.ORDERS.filter(function (o) {
           return (o.track || 'blog') === (A.TRACK || 'blog');
@@ -202,6 +203,8 @@
           return '<option value="' + o.id + '">' + esc(orderLabel(o))
             + ' (' + o.total_qty + '편)</option>';
         }).join('');
+    if (keepPgOrder && A.ORDERS.some(function (o) { return o.id === keepPgOrder && (o.track || 'blog') === (A.TRACK || 'blog'); }))
+      $('pgOrder').value = keepPgOrder;
     /* ⚠️ 다시 채우면 고른 공동체가 풀립니다 — 쉬게 하기 · 단계 바꾸기 뒤에도 그대로 두려고 기억해 둡니다 (9/17) */
     var keepComm = $('fComm').value;
     $('fComm').innerHTML = '<option value="">전체 공동체</option>' + A.COMMS.map(function (c) {
@@ -5603,7 +5606,9 @@
     if ($('pgQ')) $('pgQ').placeholder = RV
       ? '갈래나 이름으로 찾기' : '검색어나 이름으로 찾기';
 
+    pgCommFill();
     var oid = $('pgOrder').value, sel = pgPicked(), q = ($('pgQ').value || '').trim();
+    var cm = $('pgComm').value;
     /* 상태를 뺀 거르기(갈래 · 주문 · 찾기) — 위 숫자 칸도 이것으로 셉니다.
        11/20 — 숫자 칸을 누르면 목록이 걸러지므로, 숫자와 걸러진 줄 수가 같아야 합니다.
        (예전 숫자는 갈래 · 찾기를 안 보고 세어 리뷰 글까지 섞일 수 있었습니다) */
@@ -5612,6 +5617,7 @@
       var o = A.ORDERS.filter(function (x) { return x.id === p.order_id; })[0];
       if (!o || ((o.track || 'blog') === 'review') !== RV) return false;
       if (oid && p.order_id !== oid) return false;
+      if (!pgCommOk(p, cm)) return false;
       if (q) {
         var b = A.PEOPLE.filter(function (x) { return x.id === p.blogger_id; })[0];
         var hay = (p.keyword || '') + ' ' + (p.category || '');
@@ -5664,7 +5670,7 @@
       : A.empty('해당하는 글이 없습니다.');
 
     renderPgCal(rows);
-    lateBox(oid);
+    lateBox(base);
     kwChargeBox(oid);
     pgViewPaint();
   }
@@ -5674,11 +5680,12 @@
      여러 편이 같은 날 올라가 「하루 1편」이 깨지고, 같은 학원 글이 한 블로그에 몰립니다.
      → 9/15 날짜 재배치를 없앴습니다(단추 · 통과 때 자동 밀기 둘 다). 올릴 날은 배정 때 정한 날 그대로이고,
      돈이 걸린 날짜는 주문 마감일 하나입니다. 같은 날 몰림은 post_publish 가 막습니다. */
-  function lateBox(oid) {
+  /* 12/5 — 업체만 보던 것을 위 숫자 칸과 같은 목록(갈래 · 업체 · 공동체 · 찾기)으로 셉니다 */
+  function lateBox(base) {
     var box = $('pgLate'); if (!box) return;
     var today = A.today();
-    var late = POSTS.filter(function (p) {
-      return (!oid || p.order_id === oid) && p.blogger_id && p.publish_on && p.publish_on < today
+    var late = base.filter(function (p) {
+      return p.blogger_id && p.publish_on && p.publish_on < today
         && ['assigned', 'writing', 'rework', 'submitted', 'approved'].indexOf(p.status) >= 0;
     });
     if (!late.length) { box.innerHTML = ''; return; }
@@ -5762,6 +5769,109 @@
      (실제로 그래서 「4 리뷰 만들기 →」 버튼과 주소 모음이 죽어 있었습니다.)
      누르는 것은 바로 위 #pgStatus 위임 처리기가 이미 받고 있습니다. */
   $('pgQ').oninput = renderProgress;
+  $('pgComm').onchange = renderProgress;
+
+  /* ── 공동체로 거르기 (2026-12-05 · 블로그-1205-1 · 이은총 님 요청) ──
+     담당 블로거의 공동체(community_id)로 거릅니다. 담당자 미정 글은 공동체를 고르면 빠집니다.
+     「ESC」 = 공동체가 비어 있는 사람(직원 등 — A.commName 과 같은 기준).
+     담당 공동체가 있는 검수자(관리자 아님)는 처음 열 때 자기 공동체가 골라져 있습니다(바꿔도 됩니다). */
+  var PG_COMM_INIT = false;
+  function pgCommFill() {
+    var el = $('pgComm'); if (!el) return;
+    var keep = el.value, mine = A.MY_COMMS || [];
+    el.innerHTML = '<option value="">전체 공동체</option>'
+      + (mine.length > 1 ? '<option value="mine">내 담당 공동체 (' + mine.length + '곳)</option>' : '')
+      + (A.COMMS || []).map(function (c) {
+          return '<option value="' + c.id + '">' + esc(c.name) + '</option>';
+        }).join('')
+      + '<option value="esc">ESC (직원 · 공동체 없음)</option>';
+    if (!PG_COMM_INIT) {
+      PG_COMM_INIT = true;
+      if (!A.IS_ADMIN && mine.length) keep = mine.length > 1 ? 'mine' : mine[0];
+    }
+    if (keep && Array.prototype.some.call(el.options, function (o) { return o.value === keep; })) el.value = keep;
+  }
+  function pgCommOk(p, cm) {
+    if (!cm) return true;
+    var b = A.PEOPLE.filter(function (x) { return x.id === p.blogger_id; })[0];
+    if (!b) return false;
+    if (cm === 'esc') return !b.community_id;
+    if (cm === 'mine') return (A.MY_COMMS || []).indexOf(b.community_id) >= 0;
+    return b.community_id === cm;
+  }
+  function pgCommLabel() {
+    var cm = ($('pgComm') || {}).value || '';
+    if (!cm) return '';
+    if (cm === 'esc') return 'ESC';
+    if (cm === 'mine') return (A.MY_COMMS || []).map(function (id) { return A.commName(id); }).join(' · ');
+    return A.commName(cm);
+  }
+
+  /* ── 카톡으로 보낼 글 (2026-12-05 · 블로그-1205-1) ──
+     지금 거른 목록(PG_ROWS)을 블로거별로 묶어 글로 만듭니다. 안 끝난 글 먼저, 확인 끝난 글은 뺍니다.
+     🔴 전화번호 · 이메일 같은 개인 정보는 넣지 않습니다 — 이름 · 업체 · 글 번호 · 검색어 · 단계 · 날짜 · 올린 글 주소만. */
+  function pgMd(d) { d = String(d || '').slice(0, 10); return d ? (+d.slice(5, 7)) + '/' + (+d.slice(8, 10)) : ''; }
+  function pgKakaoText() {
+    var RV = (A.TRACK || 'blog') === 'review', today = A.today(), oid = $('pgOrder').value;
+    var rows = PG_ROWS.filter(function (p) { return p.status !== 'cancelled'; });
+    var fin = rows.filter(function (p) { return p.status === 'verified' || p.status === 'paid'; });
+    var open = rows.filter(function (p) { return fin.indexOf(p) < 0; });
+    /* 마감 지남 = 원고 마감이 지났는데 아직 원고를 안 낸 글(목록의 빨간 마감일과 같은 기준)
+       올릴 날 지남 = 올릴 날이 지났는데 아직 안 올라간 글(위 「올릴 날이 지난 글」 상자와 같은 기준) */
+    var lateDue = function (p) {
+      return A.duePast(p.due_date) && ['pending', 'assigned', 'writing', 'rework'].indexOf(p.status) >= 0;
+    };
+    var latePub = function (p) {
+      return !lateDue(p) && p.blogger_id && p.publish_on && p.publish_on < today
+        && ['assigned', 'writing', 'rework', 'submitted', 'approved'].indexOf(p.status) >= 0;
+    };
+    var nDue = open.filter(lateDue).length, nPub = open.filter(latePub).length;
+    var cl = pgCommLabel();
+    var out = ['[' + [cl || '전체 공동체', oid ? orderName(oid) : '', (RV ? '리뷰' : '블로그') + ' 진행 현황',
+      (+today.slice(5, 7)) + '월 ' + (+today.slice(8, 10)) + '일 기준'].filter(Boolean).join(' · ') + ']'];
+    out.push(open.length
+      ? '아직 안 끝난 ' + (RV ? '리뷰' : '글') + ' ' + open.length + '편'
+        + ((nDue || nPub) ? ' (그중 ' + [nDue ? '마감 지난 글 ' + nDue + '편' : '', nPub ? '올릴 날 지난 글 ' + nPub + '편' : '']
+            .filter(Boolean).join(' · ') + ')' : '')
+      : '아직 안 끝난 ' + (RV ? '리뷰' : '글') + '이 없습니다.');
+
+    var line = function (p) {
+      var st = (A.ST[p.status] || [p.status])[0], tail = '';
+      var due = p.due_date ? '원고 마감 ' + pgMd(p.due_date) : '', pub = p.publish_on ? '올릴 날 ' + pgMd(p.publish_on) : '';
+      if (p.status === 'approved') tail = p.publish_on ? ' → ' + pgMd(p.publish_on) + ' 올릴 날' : ' → 지금 올리면 됩니다';
+      else if (p.status === 'submitted') tail = ' → 검수 기다림' + (pub ? ' · ' + pub : '');
+      else if (p.status === 'published') tail = ' → ' + (p.published_at ? pgMd(p.published_at) + ' 올림' : '올림');
+      else { var t = [due, pub].filter(Boolean).join(' · '); tail = t ? ' → ' + t : ''; }
+      return ' · ' + orderName(p.order_id) + (p.seq ? ' #' + p.seq : '') + ' 「' + (p.keyword || p.category || '') + '」 '
+        + st + tail + (lateDue(p) ? ' ⚠ 마감 지남' : latePub(p) ? ' ⚠ 올릴 날 지남' : '')
+        + (p.published_url && p.status === 'published' ? '\n    ' + p.published_url : '');
+    };
+    var groups = {};
+    open.forEach(function (p) { (groups[p.blogger_id || ''] = groups[p.blogger_id || ''] || []).push(p); });
+    var nameOf = function (id) { return (A.PEOPLE.filter(function (x) { return x.id === id; })[0] || {}).name || '(이름 없음)'; };
+    Object.keys(groups).sort(function (a, b) {
+      if (!a) return 1; if (!b) return -1;              /* 담당자 미정은 맨 뒤 */
+      return nameOf(a).localeCompare(nameOf(b), 'ko');
+    }).forEach(function (id) {
+      var list = groups[id].slice().sort(function (a, b) {
+        return String(a.publish_on || a.due_date || '9999').localeCompare(String(b.publish_on || b.due_date || '9999'))
+          || (a.seq || 0) - (b.seq || 0);
+      });
+      out.push('');
+      /* 공동체를 안 골랐으면 이름 옆에 공동체를 붙입니다 — 누구 소속인지 알아야 그 공동체에 넘깁니다 */
+      var pb = id && A.PEOPLE.filter(function (x) { return x.id === id; })[0];
+      out.push('▶ ' + (id ? nameOf(id) + ' 님' + (!$('pgComm').value && pb ? ' · ' + A.commName(pb.community_id) : '') : '담당자 미정')
+        + ' (' + list.length + '편)');
+      list.forEach(function (p) { out.push(line(p)); });
+    });
+    if (fin.length) { out.push(''); out.push('(확인 끝난 ' + (RV ? '리뷰' : '글') + ' ' + fin.length + '편은 뺐습니다)'); }
+    return out.join('\n');
+  }
+  $('btnKakao').onclick = function () {
+    if (!PG_ROWS.length) { A.toast('보낼 글이 없습니다'); return; }
+    copyText(pgKakaoText(), '카톡으로 보낼 글을 복사했습니다. 카톡 창에 붙여 넣으세요');
+  };
+  A._pgKakaoText = pgKakaoText;     /* 시험용 — 화면에서 글을 미리 보려고 */
   /* 11/20 — 위 숫자 칸을 누르면 아래 상태 칩을 그 상태로 맞춰 목록을 거릅니다. 같은 칸을 한 번 더 누르면 풉니다.
      (블로그-1120-6 · 숫자만 보이고 «누구에게 어느 글이 갔는지»를 찾느라 헤맴)
      칩을 직접 고르는 것과 같은 길을 씁니다 — 거르는 기준이 하나뿐이어야 숫자와 목록이 어긋나지 않습니다. */
@@ -5808,7 +5918,8 @@
         p.keyword_rank ? A.rankText(p.keyword_rank) : ''];
     });
     var oid = $('pgOrder').value;
-    saveCsv('ESC 블로그 진행현황 ' + (oid ? orderName(oid) + ' ' : '') + A.today() + '.csv', head, body);
+    var cl = pgCommLabel();     /* 고른 공동체 이름도 넣습니다 (12/5) */
+    saveCsv('ESC 블로그 진행현황 ' + (oid ? orderName(oid) + ' ' : '') + (cl ? cl + ' ' : '') + A.today() + '.csv', head, body);
     A.toast(PG_ROWS.length + '편을 파일로 저장했습니다');
   };
 
