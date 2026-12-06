@@ -13,6 +13,7 @@
   var SUBTAB = 'pending', RV_ORDER = null, RV_COMM = null, RJ_POST = null, KWDRAFT = [];
   var REQ_DONE = {};    /* 의뢰 id → ESC 관리자에서 '완료'로 표시됐는지 */
   var REWORKS = {};     /* 글 id → 돌려보낸 이력 (사유가 지워져도 여기 남습니다) */
+  var PLOGS = [], PLOG_BY = {};   /* 검수 기록 — blog_post_logs 중 원고 냄 · 통과 · 반려 (2026-12-06 · 블로그-1206-1) */
   var RPAY = [];        /* 이번 달 검수 수당 명세 */
   var PITEMS = [], PSRC = {};   /* 정산 명세(blog_pay_items) — 이 달 것 / 어느 달이든 이미 잡힌 것 */
   /* 영업실장 커미션 (계약서 제7조) — 🔴 다른 몫과 달의 기준이 다릅니다.
@@ -111,6 +112,24 @@
         (REWORKS[h.post_id] = REWORKS[h.post_id] || []).push(h);
       });
     } catch (e) { console.warn('반려 이력', e.message); }
+
+    /* 검수 기록 — 단계가 바뀔 때마다 남는 줄 중 원고 냄 · 통과 · 반려만 (2026-12-06 · 블로그-1206-1)
+       진행 현황의 날짜 칸(처음 · 마지막 낸 날, 통과한 날) · 「검수 기록 보기」 · 반려 사유 순위가 씁니다.
+       🔴 RLS 는 직원(is_staff) 읽기 — 검수자 화면에서도 보입니다. 1,000줄씩 끊어 받습니다. */
+    PLOGS = []; PLOG_BY = {};
+    try {
+      for (var lpg = 0; lpg < 50; lpg++) {
+        var lr = await A.sb.from('blog_post_logs')
+          .select('id,post_id,at,actor,from_status,to_status,note,reasons')
+          .in('to_status', ['submitted', 'approved', 'rework'])
+          .order('id', { ascending: true }).range(lpg * 1000, lpg * 1000 + 999);
+        if (lr.error) throw lr.error;
+        PLOGS = PLOGS.concat(lr.data || []);
+        if (!lr.data || lr.data.length < 1000) break;
+      }
+      PLOGS.sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); });
+      PLOGS.forEach(function (l) { (PLOG_BY[l.post_id] = PLOG_BY[l.post_id] || []).push(l); });
+    } catch (e) { console.warn('검수 기록', e.message); }
 
     /* ESC 관리자에서 의뢰를 '완료'로 바꾸면 여기서도 끝난 것으로 봅니다 */
     REQ_DONE = {};
@@ -5628,6 +5647,7 @@
     var rows = base.filter(function (p) {
       return !sel.length || sel.indexOf(p.status === 'writing' ? 'assigned' : p.status) >= 0;
     });
+    rows = pgSortRows(rows);
     PG_ROWS = rows;
     var c = function (s) { return base.filter(function (p) { return p.status === s; }).length; };
     /* 숫자 칸 하나 = 아래 상태 칩 몇 개. 「배정됨」 칩이 writing 까지 함께 거르므로 assigned 하나면 됩니다 */
@@ -5646,7 +5666,7 @@
 
     $('pgList').innerHTML = rows.length ? '<div class="tblbox tblscroll"><table>'
       + '<thead><tr><th>#</th><th>노리는 검색어</th><th>업체</th><th>공동체</th><th>누가</th>'
-      + '<th>어디까지</th><th>마감</th><th></th></tr></thead><tbody>'
+      + '<th>어디까지</th><th style="min-width:150px">날짜</th><th></th></tr></thead><tbody>'
       + rows.slice(0, 300).map(function (p) {
         var b = A.PEOPLE.filter(function (x) { return x.id === p.blogger_id; })[0];
         var late = A.duePast(p.due_date)
@@ -5659,17 +5679,22 @@
           + '<td>' + (b ? esc(b.name) : '<span style="color:var(--muted)">아직 없음</span>') + '</td>'
           + '<td>' + A.stChip(p.status)
           + (LATE_BY[p.id] ? ' <span class="chip c-bad" title="주문 마감(' + esc(LATE_BY[p.id].deadline) + ')이 지나 이 글 원고료는 없습니다">마감 넘김</span>' : '')
+          + (pgReworks(p).length ? ' <button class="chip c-bad" style="cursor:pointer;border:0" data-rwopen="' + p.id + '"'
+              + ' title="눌러서 반려 이력 보기">반려 ' + pgReworks(p).length + '번 ▾</button>' : '')
           + '</td>'
-          + '<td class="mono' + (late ? '" style="color:var(--bad)' : '') + '">' + (p.due_date || '-') + '</td>'
+          + '<td>' + pgDateCell(p, late) + '</td>'
           + '<td><div class="row" style="gap:6px">'
           + postLink(p.published_url, backSent(p) ? '돌려보낸 글 ↗' : '글 보기 ↗')
           + (backSent(p) ? ' <span class="chip c-wait" title="한 번 올라갔다가 돌려보낸 글입니다. 블로거가 고쳐서 다시 올려야 합니다 — 위 주소는 돌려보내기 «전» 글입니다">↩ 다시 올려야 함</span>' : '')
-          + takeBackBtn(p) + '</div></td></tr>';
+          + takeBackBtn(p) + '</div></td></tr>'
+          + (pgReworks(p).length ? '<tr class="hide" data-rwrow="' + p.id + '"><td colspan="8" style="background:var(--ground)">'
+              + pgReworkHtml(p) + '</td></tr>' : '');
       }).join('') + '</tbody></table></div>'
       + (rows.length > 300 ? '<div class="mono" style="margin-top:8px">앞의 300개만 보여드립니다. 필터를 좁혀 주세요.</div>' : '')
       : A.empty('해당하는 글이 없습니다.');
 
     renderPgCal(rows);
+    renderPgLog(base);
     lateBox(base);
     kwChargeBox(oid);
     pgViewPaint();
@@ -5749,11 +5774,14 @@
     document.querySelectorAll('[data-pgview]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.pgview === PG_VIEW);
     });
-    var l = $('pgList'), c = $('pgCal');
+    var l = $('pgList'), c = $('pgCal'), g = $('pgLog');
     if (l) l.classList.toggle('hide', PG_VIEW !== 'list');
     if (c) c.classList.toggle('hide', PG_VIEW !== 'cal');
+    if (g) g.classList.toggle('hide', PG_VIEW !== 'log');
+    if ($('pgSort')) $('pgSort').classList.toggle('hide', PG_VIEW !== 'list');
     var hint = $('pgViewHint');
-    if (hint) hint.textContent = PG_VIEW === 'cal' ? PG_CALSUM : '';
+    if (hint) hint.textContent = PG_VIEW === 'cal' ? PG_CALSUM
+      : PG_VIEW === 'log' ? '업체 · 공동체 · 검색은 걸리고, 위 상태 칩은 이 보기에 안 걸립니다' : '';
   }
   $('pgOrder').onchange = renderProgress;
   $('pgStatus').addEventListener('change', renderProgress);
@@ -5770,6 +5798,165 @@
      누르는 것은 바로 위 #pgStatus 위임 처리기가 이미 받고 있습니다. */
   $('pgQ').oninput = renderProgress;
   $('pgComm').onchange = renderProgress;
+  $('pgSort').onchange = renderProgress;
+
+  /* ══ 검수 순서 · 날짜 · 반려 기록 (2026-12-06 · 블로그-1206-1 · 이은총 님 요청) ══
+     기록 = PLOGS(blog_post_logs 중 원고 냄 · 통과 · 반려) + 글의 submitted_at · reviewed_at · published_at · verified_at.
+     검수 일 세 가지 : 통과 = 원고 냄 → 원고 통과 / 반려 = 원고 냄 → 다시 쓰기 / 돌려보냄 = 올라간 글 → 다시 쓰기.
+     🔴 개인 정보(전화번호 · 이메일)는 넣지 않습니다 — 이름 · 업체 · 글 번호 · 검색어 · 단계 · 날짜 · 사유만. */
+  function pgKind(l) {
+    if (l.to_status === 'approved' && l.from_status === 'submitted') return 'pass';
+    if (l.to_status === 'rework' && l.from_status === 'published') return 'back';
+    if (l.to_status === 'rework') return 'rework';
+    return '';
+  }
+  function pgLogsOf(p) { return PLOG_BY[p.id] || []; }
+  /* 반려 이력 — 기록(PLOGS)이 있으면 그것을, 없으면 예전처럼 post_rework_history(REWORKS)를 씁니다 */
+  function pgReworks(p) {
+    var a = pgLogsOf(p).filter(function (l) { return l.to_status === 'rework'; });
+    return a.length ? a : (REWORKS[p.id] || []);
+  }
+  function pgDates(p) {
+    var L = pgLogsOf(p);
+    var subs = L.filter(function (l) { return l.to_status === 'submitted'; });
+    var pass = L.filter(function (l) { return pgKind(l) === 'pass'; });
+    var revs = L.filter(function (l) { return pgKind(l); });
+    var passed = ['approved', 'published', 'verified', 'paid'].indexOf(p.status) >= 0;
+    return {
+      firstSub: subs.length ? subs[0].at : (p.submitted_at || null),
+      lastSub: p.submitted_at || (subs.length ? subs[subs.length - 1].at : null),
+      pass: pass.length ? pass[pass.length - 1].at : (passed ? p.reviewed_at || null : null),
+      lastRev: revs.length ? revs[revs.length - 1].at : (p.reviewed_at || null)
+    };
+  }
+  function pgKstDay(ts) {
+    var t = Date.parse(ts || ''); return isNaN(t) ? '' : new Date(t + A.KST).toISOString().slice(0, 10);
+  }
+  function pgShort(ts) { var d = pgKstDay(ts); return d ? (+d.slice(5, 7)) + '/' + (+d.slice(8, 10)) : ''; }
+  /* 날짜 칸 — 있는 것만 줄을 나눠 쌓습니다 */
+  function pgDateCell(p, late) {
+    var d = pgDates(p), out = [];
+    var line = function (label, v, style) {
+      out.push('<div class="mono nw"' + (style ? ' style="' + style + '"' : '') + '>' + label + ' ' + v + '</div>');
+    };
+    if (p.due_date) line('원고 마감', pgShort(p.due_date), late ? 'color:var(--bad)' : '');
+    if (d.firstSub) line('원고 냄', pgShort(d.firstSub)
+      + (d.lastSub && pgKstDay(d.lastSub) !== pgKstDay(d.firstSub) ? ' 처음 · ' + pgShort(d.lastSub) + ' 마지막' : ''));
+    if (d.pass) line('통과', pgShort(d.pass));
+    if (p.publish_on) line('올릴 날', pgShort(p.publish_on));
+    if (p.published_at) line('올림', pgShort(p.published_at));
+    if (p.verified_at) line('확인 끝', pgShort(p.verified_at), 'color:var(--ok)');
+    return out.join('') || '<span class="mono">-</span>';
+  }
+  function pgReworkHtml(p) {
+    var list = pgReworks(p);
+    return '<div class="mono" style="margin-bottom:4px"><b>반려 이력</b> · ' + esc(orderName(p.order_id))
+      + (p.seq ? ' #' + p.seq : '') + ' 「' + esc(p.keyword || '') + '」</div>'
+      + list.map(function (h, i) {
+          var r = (h.reasons || []).join(', ');
+          return '<div style="margin:3px 0"><b style="color:var(--bad)">'
+            + (h.from_status === 'published' ? '돌려보냄(올라간 글)' : (i + 1) + '차 반려') + '</b> '
+            + '<span class="mono">' + A.fdt(h.at) + (staffName(h.actor) ? ' · ' + esc(staffName(h.actor)) : '') + '</span>'
+            + (r ? '<br><span class="mono">사유 · ' + esc(r) + '</span>' : '')
+            + (h.note ? '<br><span class="mono">남길 말 · “' + esc(h.note) + '”</span>' : '')
+            + (!r && !h.note ? '<br><span class="mono">사유 · 메모 없음</span>' : '') + '</div>';
+        }).join('');
+  }
+  /* 정렬 — 최근 먼저, 날짜가 없는 글은 뒤로 */
+  function pgSortRows(rows) {
+    var how = ($('pgSort') || {}).value || 'seq';
+    if (how === 'seq') return rows;
+    var key = function (p) {
+      if (how === 'review') return pgDates(p).lastRev || '';
+      if (how === 'submit') return pgDates(p).lastSub || '';
+      return p.published_at || '';
+    };
+    return rows.map(function (p, i) { return { p: p, k: key(p), i: i }; })
+      .sort(function (a, b) {
+        if (!a.k !== !b.k) return a.k ? -1 : 1;
+        return String(b.k).localeCompare(String(a.k)) || a.i - b.i;
+      }).map(function (x) { return x.p; });
+  }
+
+  /* ── 검수 기록 보기 — 검수 일을 일어난 순서대로(최근이 위) ── */
+  var PG_LK = 'all', PG_LP = 'month';
+  var RJ_KNOWN = ['다른 글과 내용이 겹칩니다', '분량이 모자랍니다 (1,200자 미만)', '사진이 모자랍니다 (2장 미만)',
+    '제목에 정해준 검색어가 없습니다', '전화번호·주소가 틀렸습니다', '광고 표기가 빠졌습니다',
+    '직접 다녀온 것처럼 썼습니다', '주신 자료에 없는 내용을 지어냈습니다'];   /* index.html 돌려보내기 칩(.rj)과 같은 글자 */
+  function renderPgLog(base) {
+    var box = $('pgLog'); if (!box) return;
+    var ids = {}; base.forEach(function (p) { ids[p.id] = p; });
+    var today = A.today(), from = '';
+    if (PG_LP === 'month') from = today.slice(0, 8) + '01';
+    else if (PG_LP === 'week') {
+      var dw = new Date(today + 'T00:00:00Z').getUTCDay();             /* 월요일부터 */
+      from = new Date(Date.parse(today + 'T00:00:00Z') - ((dw + 6) % 7) * 86400000).toISOString().slice(0, 10);
+    }
+    /* 반려 몇 차인지 — 글마다 다시 쓰기로 간 순서 */
+    var nth = {};
+    Object.keys(PLOG_BY).forEach(function (pid) {
+      var n = 0; PLOG_BY[pid].forEach(function (l) { if (l.to_status === 'rework') nth[l.id] = ++n; });
+    });
+    var ev = PLOGS.filter(function (l) {
+      return ids[l.post_id] && pgKind(l) && (!from || pgKstDay(l.at) >= from);
+    });
+    var rw = ev.filter(function (l) { return pgKind(l) !== 'pass'; });
+    var nPass = ev.length - rw.length, nBack = rw.filter(function (l) { return pgKind(l) === 'back'; }).length;
+
+    /* 반려 사유 순위 — 고른 칩 글자는 그대로, 직접 적은 것은 「기타」 */
+    var cnt = {}, etc = 0, none = 0;
+    rw.forEach(function (l) {
+      var rs = l.reasons || [];
+      if (!rs.length) { none++; return; }
+      var hadEtc = false;
+      rs.forEach(function (r) {
+        if (RJ_KNOWN.indexOf(r) >= 0) cnt[r] = (cnt[r] || 0) + 1; else hadEtc = true;
+      });
+      if (hadEtc) etc++;
+    });
+    var rank = Object.keys(cnt).map(function (k) { return [k, cnt[k]]; });
+    if (etc) rank.push(['기타(직접 적은 사유)', etc]);
+    rank.sort(function (a, b) { return b[1] - a[1]; });
+
+    var shown = ev.filter(function (l) {
+      return PG_LK === 'all' || (PG_LK === 'pass' ? pgKind(l) === 'pass' : pgKind(l) !== 'pass');
+    }).slice().reverse();
+    var btn = function (attr, v, cur, label) {
+      return '<button ' + attr + '="' + v + '"' + (v === cur ? ' class="on"' : '') + '>' + label + '</button>';
+    };
+    box.innerHTML = '<div class="row" style="margin-bottom:10px;gap:10px">'
+      + '<div class="chips">' + btn('data-pglk', 'all', PG_LK, '전체') + btn('data-pglk', 'pass', PG_LK, '통과만')
+      + btn('data-pglk', 'rework', PG_LK, '반려만') + '</div>'
+      + '<div class="chips">' + btn('data-pglp', 'week', PG_LP, '이번 주') + btn('data-pglp', 'month', PG_LP, '이번 달')
+      + btn('data-pglp', 'all', PG_LP, '전체 기간') + '</div></div>'
+      + '<div class="note" style="margin-bottom:12px"><b>' + (PG_LP === 'week' ? '이번 주' : PG_LP === 'month' ? '이번 달' : '전체 기간')
+      + (pgCommLabel() ? ' · ' + esc(pgCommLabel()) : '') + '</b> · 통과 ' + nPass + '건 · 반려 ' + (rw.length - nBack) + '건'
+      + (nBack ? ' · 올라간 글 돌려보냄 ' + nBack + '건' : '')
+      + (rank.length ? '<div style="margin-top:6px"><b>반려 사유 순위</b> · ' + rank.map(function (x) {
+          return esc(x[0]) + ' <b>' + x[1] + '</b>';
+        }).join(' · ') + (none ? ' <span class="mono">(사유 없이 메모만 ' + none + '건)</span>' : '') + '</div>'
+        : rw.length ? '<div class="mono" style="margin-top:6px">반려 ' + rw.length + '건 모두 사유 없이 메모만 있습니다</div>' : '')
+      + '</div>'
+      + (shown.length ? '<div class="tblbox tblscroll"><table><thead><tr><th>언제</th><th>결과</th><th>검수자</th>'
+        + '<th>글</th><th>블로거</th><th style="min-width:160px">사유</th><th>남길 말</th><th>지금</th></tr></thead><tbody>'
+        + shown.slice(0, 300).map(function (l) {
+            var p = ids[l.post_id], k = pgKind(l);
+            var b = A.PEOPLE.filter(function (x) { return x.id === p.blogger_id; })[0];
+            return '<tr><td class="mono nw">' + A.fdt(l.at) + '</td>'
+              + '<td>' + (k === 'pass' ? '<span class="chip c-ok">통과</span>'
+                : k === 'back' ? '<span class="chip c-bad">돌려보냄</span>'
+                : '<span class="chip c-bad">반려 ' + (nth[l.id] || '') + '차</span>') + '</td>'
+              + '<td>' + esc(staffName(l.actor) || '-') + '</td>'
+              + '<td>' + esc(orderName(p.order_id)) + (p.seq ? ' #' + p.seq : '') + ' 「' + esc(p.keyword || p.category || '') + '」</td>'
+              + '<td>' + (b ? esc(b.name) + ' <span class="mono">(' + esc(A.commName(b.community_id)) + ')</span>' : '-') + '</td>'
+              + '<td class="mono">' + esc((l.reasons || []).join(', ') || '-') + '</td>'
+              + '<td class="mono">' + (l.note ? '“' + esc(l.note) + '”' : '-') + '</td>'
+              + '<td>' + A.stChip(p.status) + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        + (shown.length > 300 ? '<div class="mono" style="margin-top:8px">최근 300건만 보여드립니다. 기간이나 공동체를 좁혀 주세요.</div>' : '')
+        : A.empty(ev.length ? '이 기간에 고른 결과의 기록이 없습니다.' : '이 기간에 검수한 기록이 없습니다.'));
+  }
+  A._pgLogTest = { kind: pgKind, dates: pgDates, sort: pgSortRows };   /* 시험용 */
 
   /* ── 공동체로 거르기 (2026-12-05 · 블로그-1205-1 · 이은총 님 요청) ──
      담당 블로거의 공동체(community_id)로 거릅니다. 담당자 미정 글은 공동체를 고르면 빠집니다.
@@ -5908,14 +6095,18 @@
   $('btnExport').onclick = function () {
     if (!PG_ROWS.length) { A.toast('내보낼 글이 없습니다'); return; }
     var head = ['업체', '번호', '노리는 검색어', '주차', '공동체', '담당', '상태',
-      '마감일', '올린 날', '올린 글 주소', '검색 노출'];
+      '원고 마감', '처음 낸 날', '마지막 낸 날', '통과한 날', '올릴 날', '올린 날', '확인 끝',
+      '반려 횟수', '마지막 반려 사유', '올린 글 주소', '검색 노출'];
+    var day = function (ts) { return pgKstDay(ts); };
     var body = PG_ROWS.map(function (p) {
       var b = A.PEOPLE.filter(function (x) { return x.id === p.blogger_id; })[0];
+      var d = pgDates(p), rws = pgReworks(p), last = rws[rws.length - 1];
       return [orderName(p.order_id), p.seq || '', p.keyword || '', p.week ? p.week + '주차' : '',
         b ? A.commName(b.community_id) : '', b ? b.name : '',
         (A.ST[p.status] || [p.status])[0], p.due_date || '',
-        p.published_at ? A.fdate(p.published_at) : '', p.published_url || '',
-        p.keyword_rank ? A.rankText(p.keyword_rank) : ''];
+        day(d.firstSub), day(d.lastSub), day(d.pass), p.publish_on || '', day(p.published_at), day(p.verified_at),
+        rws.length || '', last ? ((last.reasons || []).join(', ') || (last.note ? '(메모) ' + last.note : '')) : '',
+        p.published_url || '', p.keyword_rank ? A.rankText(p.keyword_rank) : ''];
     });
     var oid = $('pgOrder').value;
     var cl = pgCommLabel();     /* 고른 공동체 이름도 넣습니다 (12/5) */
@@ -7228,6 +7419,14 @@
     if ((t = e.target.closest('[data-pgview]'))) {
       PG_VIEW = t.dataset.pgview; pgViewPaint(); return;
     }
+    /* 반려 N번 — 그 글의 반려 이력을 펼치고 접습니다 (12/6) */
+    if ((t = e.target.closest('[data-rwopen]'))) {
+      var rwr = document.querySelector('[data-rwrow="' + t.dataset.rwopen + '"]');
+      if (rwr) rwr.classList.toggle('hide');
+      return;
+    }
+    if ((t = e.target.closest('[data-pglk]'))) { PG_LK = t.dataset.pglk; renderProgress(); return; }
+    if ((t = e.target.closest('[data-pglp]'))) { PG_LP = t.dataset.pglp; renderProgress(); return; }
 
     /* ── 🚫 이 업체 글을 안 받을 사람 — 넣기 · 다시 주기 (2026-11-24 · 블로그-1124-1) ── */
     if ((t = e.target.closest('#blkAdd'))) {
