@@ -1964,7 +1964,15 @@
           + fld(o, 'target_grades', '학년 · 대상') + fld(o, 'target_purposes', '목적')
           + '</div>'
           + '<div style="margin-top:12px"><label class="f">모든 글에 똑같이 들어가는 정보팩</label>'
-          + '<textarea class="inp" data-of="info_pack" data-oid="' + o.id + '">' + esc(o.info_pack || '') + '</textarea></div>')
+          /* 🔴 정보팩은 블로거가 [정보팩 복사]로 «공개 글에 그대로» 붙입니다 (2026-12-11 · 블로그-1211-2).
+             블로거에게만 할 말은 아래 「블로거 주의사항」(blogger_note)에 — 그 칸은 복사 단추가 없습니다. */
+          + '<div class="note warn" style="margin:0 0 6px;padding:6px 10px"><b>여기는 공개 글에 그대로 붙습니다.</b> '
+          + '업체명 · 주소 · 전화 · 수업시간 · 홈페이지만 적어 주세요. 블로거에게 할 말은 아래 <b>블로거 주의사항</b> 칸에.</div>'
+          + '<textarea class="inp" data-of="info_pack" data-oid="' + o.id + '">' + esc(o.info_pack || '') + '</textarea></div>'
+          + '<div style="margin-top:12px"><label class="f">블로거 주의사항 <span class="mono">블로거 글쓰기 화면에만 보입니다 · 글에 붙지 않습니다 · 업체 화면에도 안 보입니다</span></label>'
+          + '<textarea class="inp" data-of="blogger_note" data-oid="' + o.id + '" rows="3" '
+          + 'placeholder="예) 직접 다녀온 것처럼 쓰지 마세요&#10;예) ○○ 이야기는 쓰지 마세요&#10;예) 아이들 얼굴은 꼭 모자이크">'
+          + esc(o.blogger_note || '') + '</textarea></div>')
         + (RV ? '' : '<div class="row" style="margin-top:10px">'
         + ((o.photo_paths || []).length
           ? '<span class="chip c-ok">사진 ' + o.photo_paths.length + '장 들어옴</span>'
@@ -2319,6 +2327,9 @@
       + (o.info_pack
         ? '<pre class="tpnote" style="margin-top:0">' + esc(o.info_pack) + '</pre>'
         : '<div class="note warn">정보팩이 비어 있습니다. 주소·전화번호가 글에 안 들어갑니다.</div>')
+      + (o.blogger_note
+        ? '<div class="mono" style="margin-top:8px"><b>블로거 주의사항</b> (블로거 화면에만 · 글에 안 붙음)</div>'
+          + '<pre class="tpnote" style="margin-top:4px">' + esc(o.blogger_note) + '</pre>' : '')
 
       + '<div class="osec">4 · 사진 <small>글마다 다른 조합으로 5~8장씩</small></div>'
       + ((o.photo_paths || []).length
@@ -8295,7 +8306,7 @@
       var oid2 = t.dataset.saveo, up = {};
       document.querySelectorAll('[data-oid="' + oid2 + '"]').forEach(function (i) {
         var f = i.dataset.of;
-        up[f] = f === 'info_pack' ? (i.value.trim() || null)
+        up[f] = (f === 'info_pack' || f === 'blogger_note') ? (i.value.trim() || null)
           : i.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
       });
       t.disabled = true;

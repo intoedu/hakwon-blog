@@ -69,7 +69,7 @@
        그래서 뷰가 붙여 주던 **소재와 태그를 여기서 따로 가져와야** 합니다 —
        안 그러면 관리자 눈에는 「이 글에서 다룰 이야기」가 통째로 빠져 보입니다. */
     var r = await A.sb.from('blog_posts')
-      .select('*, blog_orders(academy_name,region,info_pack,academy_url,photo_paths,photo_note,'
+      .select('*, blog_orders(academy_name,region,info_pack,blogger_note,academy_url,photo_paths,photo_note,'
         + 'photo_tags,track,map_url,visit_type,tags,is_practice,deadline),'
         + 'blog_topics(title,body,subject,tags)')
       .eq('blogger_id', id).order('due_date');
@@ -821,6 +821,11 @@
       + tagBlock(p)
       + adBlock(p)
       + photoBlock(p)
+      /* 🔴 블로거 주의사항 (2026-12-11 · 블로그-1211-2) — 블로거에게만 하는 말입니다. 복사 단추를 두지 않습니다.
+         정보 박스(정보팩)는 공개 글에 그대로 붙으니, 섞이지 않게 바로 위에 따로 보여 줍니다. */
+      + (p.blogger_note ? '<div class="note bad" style="margin:14px 0 12px"><b>이 업체 글을 쓸 때 주의할 것</b> '
+        + '<span class="mono">— 블로거님께만 드리는 말입니다. 글에 넣지 마세요</span><br>'
+        + '<div style="white-space:pre-wrap;margin-top:6px">' + esc(p.blogger_note) + '</div></div>' : '')
       + (p.info_pack ? '<label class="f">글에 그대로 붙여넣을 정보 박스</label>'
         + '<textarea class="inp" id="ipk" readonly>' + esc(p.info_pack) + '</textarea>'
         + '<div class="row" style="margin-top:8px"><button class="btn btn-s" id="btnCopyPack">정보팩 복사</button>'
