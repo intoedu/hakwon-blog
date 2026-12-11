@@ -236,6 +236,9 @@
     };
   }
 
+  /* 「글만 고치기」로 돌려받은 글 (2026-12-11 · 블로그-1211-1) — 원고는 통과 그대로, 올린 네이버 글만 고치면 됩니다 */
+  function isFix(p) { return p.status === 'approved' && !!p.fix_asked_at; }
+
   function renderInbox() {
     var r = ready();
     var lv = A.levelOf(A.ME.level);
@@ -311,7 +314,9 @@
       var showDate = (p.status === 'approved' && p.publish_on) ? p.publish_on : p.due_date;
       var d = A.dday(showDate);
       var late = d != null && d <= 0 && p.status !== 'approved';
-      var label = p.status === 'approved'
+      if (isFix(p)) { showDate = null; d = null; late = false; }
+      var label = isFix(p) ? '글 고치러 가기'
+        : p.status === 'approved'
         ? (p.publish_on && p.publish_on > today ? '내용 미리 보기' : '올리고 주소 넣기')
         : p.status === 'rework' ? '고치러 가기' : '글 쓰러 가기';
       return '<div class="job' + (late ? ' due' : '') + '"><div>'
@@ -329,13 +334,15 @@
             ? '<b style="color:var(--bad)">주문 마감(' + esc(p.order_deadline || '') + ')이 지나 원고료가 없는 글입니다 · 고객과 약속한 글이라 꼭 올려 주세요</b>'
             : won(p.payout_rate) + '원' + (p.order_deadline ? ' · 주문 마감 ' + esc(p.order_deadline) : ''))
           + (p.kw_bonus ? ' + 검색어 변경 ' + won(p.kw_bonus) + '원' : '') + ' · '
-        + (p.status === 'rework'
+        + (isFix(p)
+          ? '<b style="color:var(--bad)">올린 글 고치기 — ' + esc((p.reject_reasons || []).join(', ')) + '</b>'
+          : p.status === 'rework'
           ? '<b style="color:var(--bad)">다시 쓰기 — ' + esc((p.reject_reasons || []).join(', ')) + '</b>'
             + (p.rework_due ? ' <span class="mono">· ' + esc(p.rework_due) + ' 22:00까지</span>' : '')
           : A.ST[p.status] ? A.ST[p.status][0] : p.status) + '</div></div>'
         + '<div class="right">'
         + '<span class="dday' + (late ? '' : ' calm') + '">'
-        + (p.status === 'approved' && p.publish_on ? '올릴 날 ' : '') + (showDate || '-')
+        + (isFix(p) ? '고쳐 주세요' : (p.status === 'approved' && p.publish_on ? '올릴 날 ' : '') + (showDate || '-'))
         + (d != null ? (d < 0 ? ' 지남' : d === 0 ? ' 오늘' : ' D-' + d) : '') + '</span>'
         + '<button class="btn btn-a btn-s" data-open="' + p.id + '">' + label + '</button></div></div>';
     }).join('') : A.empty(r.ok ? '지금 맡으신 글이 없습니다. 배정되면 여기에 뜹니다.' : '교육을 마치면 글이 배정됩니다.'));
@@ -800,7 +807,7 @@
       + (p.is_practice ? '<div class="mono" style="margin-top:3px;color:var(--info)">연습글이라 원고료가 없습니다. 교육 뒤 연습으로 올리는 글입니다</div>' : '')
       + '</div>'
       + A.stChip(p.status) + '</div>'
-      + (p.status === 'rework' ? '<div class="note bad" style="margin-bottom:12px"><b>고쳐야 할 것</b><br>'
+      + (p.status === 'rework' || isFix(p) ? '<div class="note bad" style="margin-bottom:12px"><b>' + (isFix(p) ? '올린 글에서 고쳐야 할 것' : '고쳐야 할 것') + '</b><br>'
         + (p.reject_reasons || []).map(function (r) { return '· ' + esc(r); }).join('<br>')
         + (p.review_note ? '<br><br>' + esc(p.review_note) : '')
         + reworkDueLine(p) + '</div>' : '')
@@ -926,12 +933,15 @@
     /* 발행 예정일 — 이날이 되어야 올립니다. 서버에서도 막습니다(post_publish) */
     var pon = p.publish_on || null;
     var waitDay = pon && pon > A.today();          /* 아직 그날이 안 됨 */
+    var fx = isFix(p);                              /* 글만 고치기 — 올릴 날을 기다리지 않습니다(서버도 같음) */
+    if (fx) waitDay = false;
     var canPub = okd && !waitDay;
     var dleft = pon ? A.dday(pon) : null;
 
     var s3 = '<div class="step ' + (up ? 'done' : canPub ? 'ok' : 'lock') + '">'
       + '<div class="sh"><span class="sn">3</span>블로그에 올리고 주소 넣기'
       + (up ? '<span class="chip c-ok">넣었습니다</span>'
+           : fx ? '<span class="chip c-bad">고쳐 주세요</span>'
            : canPub ? '<span class="chip c-ok">지금 하세요</span>'
                  : waitDay ? '<span class="chip c-wait">' + pon + ' 부터</span>'
                  : '<span class="chip">아직 잠겨 있습니다</span>') + '</div>'
@@ -944,7 +954,15 @@
           + '<b>그날 센터에 들어오시면 이 칸이 열립니다.</b> '
           + '미리 예약 발행을 걸어두셔도 됩니다.</div>'
         : '')
-      + (canPub && !up
+      + (fx
+        ? '<div class="note bad" style="margin-bottom:12px"><b>올리신 글에 고칠 부분이 있습니다. 원고는 다시 내지 않으셔도 됩니다.</b><br>'
+          + ((p.reject_reasons || []).map(function (r) { return '· ' + esc(r); }).join('<br>') || '·  —')
+          + (p.review_note ? '<br><br>' + esc(p.review_note) : '')
+          + '<br><br>① 내 블로그에서 그 글을 열어 <b>[수정]</b>으로 고쳐 주세요. <b>지우고 새로 올리지 마세요</b> — 주소가 바뀌고 검색 순위가 처음부터 다시 쌓입니다.<br>'
+          + '② 고친 뒤 아래 주소가 그대로면 그냥 두고 <b>[다 고쳤습니다]</b>를 눌러 주세요. 처음 올린 날은 그대로 남습니다.</div>'
+          + faceBox('사진에 학생·학부모 얼굴이 나왔다면')
+        : '')
+      + (canPub && !up && !fx
         ? '<div class="note" style="margin-bottom:12px"><b>올리기 전에 확인해 주세요.</b><br>'
           + '· ' + dailyRule() + '<br>'
           + '· 제목에 <b>' + esc(p.keyword || '') + '</b> 이 들어갔는지<br>'
@@ -964,7 +982,7 @@
           ? '<div class="mono" style="margin-top:5px">'
             + '내 블로그에서 그 글을 열어 주소창의 주소를 그대로 복사해 오시면 됩니다.</div>'
             + '<div class="row" style="margin-top:14px">'
-            + '<button class="btn btn-a" id="btnPublish">다 올렸습니다</button>'
+            + '<button class="btn btn-a" id="btnPublish">' + (fx ? '다 고쳤습니다' : '다 올렸습니다') + '</button>'
             + '<span class="mono"><b>주소를 넣지 않으시면</b> 저희가 몰라서 정산에 넣을 수 없습니다</span></div>'
           : waitDay
             ? ''
@@ -1046,7 +1064,8 @@
       this.disabled = true;
       try {
         await A.rpc('post_publish', { p_post: p.id, p_url: u, p_proof: null, p_face_ok: true });
-        A.toast('등록했습니다. 확인이 끝나면 정산에 잡힙니다');
+        A.toast(isFix(p) ? '고친 글을 다시 넣었습니다. 담당자가 다시 확인합니다'
+          : '등록했습니다. 확인이 끝나면 정산에 잡힙니다');
         await A.loadBlogger(); A.show('b-inbox');
       } catch (e) { A.toast('실패: ' + e.message); this.disabled = false; }
     };

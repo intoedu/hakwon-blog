@@ -5281,11 +5281,22 @@
     '제목에 정해준 검색어가 없습니다',
     '전화번호 · 주소가 틀렸습니다',
     '정해준 태그가 들어가지 않았습니다',
-    '글이 열리지 않습니다 (주소가 틀리거나 전체 공개가 아닙니다)'
+    '글이 열리지 않습니다 (주소가 틀리거나 전체 공개가 아닙니다)',
+    /* 2026-12-11 블로그-1211-1 — 실제로 가장 많이 걸리는 «올린 글 모양» 두 가지 */
+    '네이버 지도(장소)가 빠졌습니다',
+    '글꼴 · 글자 색 · 형광펜이 정해진 모양과 다릅니다'
   ];
   function unvBox(p) {
     return '<div class="hide" data-unvbox="' + p.id + '"'
       + ' style="flex-basis:100%;border-top:1px solid var(--line);margin-top:12px;padding-top:12px">'
+      /* ⭐ 두 갈래 (2026-12-11 · 블로그-1211-1) — 기본은 「글만 고치기」.
+         원고는 이미 통과했으니, 올린 글 모양 문제면 같은 원고를 다시 검수하지 않습니다. */
+      + '<div class="checks" style="margin-bottom:10px"><p><b>어떻게 돌려보낼까요?</b></p>'
+      + '<label><input type="radio" name="unvmode-' + p.id + '" data-unvmode="' + p.id + '" value="fix" checked> '
+      + '<b>글만 고치기</b> <span class="mono">— 원고는 그대로. 블로거가 네이버 글을 «수정»해 주소를 다시 넣으면 바로 이 목록으로 옵니다 '
+      + '(지도 · 글꼴 · 사진 · 광고 표시처럼 올린 글 모양 문제)</span></label>'
+      + '<label><input type="radio" name="unvmode-' + p.id + '" data-unvmode="' + p.id + '" value="rework"> '
+      + '<b>원고부터 다시</b> <span class="mono">— 내용이 틀렸을 때만. 원고를 다시 내고 검수부터 다시 합니다</span></label></div>'
       + '<div class="checks"><p>무엇이 문제인지 모두 고르세요. <b>고르신 그대로 블로거에게 갑니다.</b></p>'
       + UNV_REASONS.map(function (r) {
           return '<label><input type="checkbox" data-unvr="' + p.id + '" value="' + esc(r) + '"> ' + esc(r) + '</label>';
@@ -5375,6 +5386,8 @@
   function backSent(p) {
     return p.status === 'approved' && !!p.published_url;
   }
+  /* 「글만 고치기」로 돌려보낸 글 (2026-12-11 · 블로그-1211-1) — 원고는 통과 그대로, 네이버 글만 고치는 중 */
+  function fixing(p) { return p.status === 'approved' && !!p.fix_asked_at; }
 
   /* 회수 사유 + 「이 업체 글 다시 주지 않기」를 한 창에서 받습니다 (2026-11-24 · 블로그-1124-1).
      🔴 체크는 기본으로 «꺼짐»입니다. 블로거가 «이런 글은 안 쓰겠다»며 돌려줄 때 켭니다.
@@ -5685,7 +5698,8 @@
           + '<td>' + pgDateCell(p, late) + '</td>'
           + '<td><div class="row" style="gap:6px">'
           + postLink(p.published_url, backSent(p) ? '돌려보낸 글 ↗' : '글 보기 ↗')
-          + (backSent(p) ? ' <span class="chip c-wait" title="한 번 올라갔다가 돌려보낸 글입니다. 블로거가 고쳐서 다시 올려야 합니다 — 위 주소는 돌려보내기 «전» 글입니다">↩ 다시 올려야 함</span>' : '')
+          + (fixing(p) ? ' <span class="chip c-wait" title="「글만 고치기」로 돌려보낸 글입니다. 원고는 통과 그대로이고, 블로거가 네이버 글을 고쳐 주소를 다시 넣으면 「올라왔는지 확인」으로 옵니다">↩ 글만 고치는 중</span>'
+            : backSent(p) ? ' <span class="chip c-wait" title="한 번 올라갔다가 돌려보낸 글입니다. 블로거가 고쳐서 다시 올려야 합니다 — 위 주소는 돌려보내기 «전» 글입니다">↩ 다시 올려야 함</span>' : '')
           + takeBackBtn(p) + '</div></td></tr>'
           + (pgReworks(p).length ? '<tr class="hide" data-rwrow="' + p.id + '"><td colspan="8" style="background:var(--ground)">'
               + pgReworkHtml(p) + '</td></tr>' : '');
@@ -5807,13 +5821,14 @@
   function pgKind(l) {
     if (l.to_status === 'approved' && l.from_status === 'submitted') return 'pass';
     if (l.to_status === 'rework' && l.from_status === 'published') return 'back';
+    if (l.to_status === 'approved' && l.from_status === 'published') return 'fix';   /* 글만 고치기 (12/11) */
     if (l.to_status === 'rework') return 'rework';
     return '';
   }
   function pgLogsOf(p) { return PLOG_BY[p.id] || []; }
   /* 반려 이력 — 기록(PLOGS)이 있으면 그것을, 없으면 예전처럼 post_rework_history(REWORKS)를 씁니다 */
   function pgReworks(p) {
-    var a = pgLogsOf(p).filter(function (l) { return l.to_status === 'rework'; });
+    var a = pgLogsOf(p).filter(function (l) { return l.to_status === 'rework' || pgKind(l) === 'fix'; });
     return a.length ? a : (REWORKS[p.id] || []);
   }
   function pgDates(p) {
@@ -5855,7 +5870,7 @@
       + list.map(function (h, i) {
           var r = (h.reasons || []).join(', ');
           return '<div style="margin:3px 0"><b style="color:var(--bad)">'
-            + (h.from_status === 'published' ? '돌려보냄(올라간 글)' : (i + 1) + '차 반려') + '</b> '
+            + (h.from_status === 'published' ? (h.to_status === 'approved' ? '돌려보냄(올라간 글 · 글만 고치기)' : '돌려보냄(올라간 글 · 원고부터 다시)') : (i + 1) + '차 반려') + '</b> '
             + '<span class="mono">' + A.fdt(h.at) + (staffName(h.actor) ? ' · ' + esc(staffName(h.actor)) : '') + '</span>'
             + (r ? '<br><span class="mono">사유 · ' + esc(r) + '</span>' : '')
             + (h.note ? '<br><span class="mono">남길 말 · “' + esc(h.note) + '”</span>' : '')
@@ -5901,7 +5916,8 @@
       return ids[l.post_id] && pgKind(l) && (!from || pgKstDay(l.at) >= from);
     });
     var rw = ev.filter(function (l) { return pgKind(l) !== 'pass'; });
-    var nPass = ev.length - rw.length, nBack = rw.filter(function (l) { return pgKind(l) === 'back'; }).length;
+    var nPass = ev.length - rw.length, nBack = rw.filter(function (l) { return pgKind(l) === 'back' || pgKind(l) === 'fix'; }).length;
+    var nFix = rw.filter(function (l) { return pgKind(l) === 'fix'; }).length;
 
     /* 반려 사유 순위 — 고른 칩 글자는 그대로, 직접 적은 것은 「기타」 */
     var cnt = {}, etc = 0, none = 0;
@@ -5910,7 +5926,7 @@
       if (!rs.length) { none++; return; }
       var hadEtc = false;
       rs.forEach(function (r) {
-        if (RJ_KNOWN.indexOf(r) >= 0) cnt[r] = (cnt[r] || 0) + 1; else hadEtc = true;
+        if (RJ_KNOWN.indexOf(r) >= 0 || UNV_REASONS.indexOf(r) >= 0) cnt[r] = (cnt[r] || 0) + 1; else hadEtc = true;
       });
       if (hadEtc) etc++;
     });
@@ -5931,7 +5947,7 @@
       + btn('data-pglp', 'all', PG_LP, '전체 기간') + '</div></div>'
       + '<div class="note" style="margin-bottom:12px"><b>' + (PG_LP === 'week' ? '이번 주' : PG_LP === 'month' ? '이번 달' : '전체 기간')
       + (pgCommLabel() ? ' · ' + esc(pgCommLabel()) : '') + '</b> · 통과 ' + nPass + '건 · 반려 ' + (rw.length - nBack) + '건'
-      + (nBack ? ' · 올라간 글 돌려보냄 ' + nBack + '건' : '')
+      + (nBack ? ' · 올라간 글 돌려보냄 ' + nBack + '건' + (nFix ? ' (글만 고치기 ' + nFix + ')' : '') : '')
       + (rank.length ? '<div style="margin-top:6px"><b>반려 사유 순위</b> · ' + rank.map(function (x) {
           return esc(x[0]) + ' <b>' + x[1] + '</b>';
         }).join(' · ') + (none ? ' <span class="mono">(사유 없이 메모만 ' + none + '건)</span>' : '') + '</div>'
@@ -5944,7 +5960,8 @@
             var b = A.PEOPLE.filter(function (x) { return x.id === p.blogger_id; })[0];
             return '<tr><td class="mono nw">' + A.fdt(l.at) + '</td>'
               + '<td>' + (k === 'pass' ? '<span class="chip c-ok">통과</span>'
-                : k === 'back' ? '<span class="chip c-bad">돌려보냄</span>'
+                : k === 'back' ? '<span class="chip c-bad">돌려보냄 · 원고부터</span>'
+                : k === 'fix' ? '<span class="chip c-wait">돌려보냄 · 글만 고치기</span>'
                 : '<span class="chip c-bad">반려 ' + (nth[l.id] || '') + '차</span>') + '</td>'
               + '<td>' + esc(staffName(l.actor) || '-') + '</td>'
               + '<td>' + esc(orderName(p.order_id)) + (p.seq ? ' #' + p.seq : '') + ' 「' + esc(p.keyword || p.category || '') + '」</td>'
@@ -7864,13 +7881,17 @@
       }
       if (!reasons.length) { A.toast('무엇이 문제인지 하나 이상 골라 주세요'); return; }
       var nt = document.querySelector('[data-unvnote="' + vid + '"]');
+      var md = document.querySelector('[data-unvmode="' + vid + '"]:checked');
+      var mode = md ? md.value : 'fix';
       t.disabled = true;
       try {
         await A.rpc('post_verify', {
           p_post: vid, p_ok: false, p_rank: null,
-          p_note: (nt && nt.value.trim()) || null, p_reasons: reasons
+          p_note: (nt && nt.value.trim()) || null, p_reasons: reasons, p_mode: mode
         });
-        A.toast('돌려보냈습니다. 블로거에게 사유가 갑니다');
+        A.toast(mode === 'fix'
+          ? '「글만 고치기」로 돌려보냈습니다. 블로거가 고쳐 주소를 다시 넣으면 이 목록으로 옵니다'
+          : '「원고부터 다시」로 돌려보냈습니다. 블로거에게 사유가 갑니다');
         await A.loadAdmin();
       } catch (err) { A.toast('실패: ' + err.message); t.disabled = false; }
       return;
