@@ -2503,7 +2503,7 @@
       var n = PSHOWN + i + 1;
       return picBand(x, PICS[n - 2])
         + '<div class="piccell" data-pcell="' + esc(x.path) + '">'
-        + '<a href="' + esc(x.url) + '" target="_blank" rel="noopener" class="picitem">'
+        + '<a href="' + esc(x.url) + '" target="_blank" rel="noopener" class="picitem" data-pv="' + (n - 1) + '">'
         + '<img src="' + esc(x.url) + '" alt="사진 ' + n + '" style="' + rotStyle(x.path) + '">'
         + '<span>' + n + '</span></a>'
         + tagRow(x.path) + '</div>';
@@ -8913,6 +8913,17 @@
   });
 
   $('picClose').onclick = function () { $('picModal').classList.remove('on'); };
+  /* 사진 칸을 누르면 새 창 대신 넘겨 보기 (12/18) — Ctrl·⌘ 누르고 누르면 예전처럼 새 창.
+     꼬리표로 돌려 둔 각도 그대로 보이고, 「더 보기」로 안 펼친 사진까지 넘어갑니다 */
+  $('picBody').addEventListener('click', function (e) {
+    var a = e.target.closest('[data-pv]'); if (!a) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    A.photoViewer(PICS.map(function (x) {
+      var at = A.picStamp(x.path);
+      return { url: x.url, when: at ? A.fdt(at) + ' 받음' : '', rot: (PICTAGS[x.path] || {}).r || 0 };
+    }), Number(a.dataset.pv));
+  });
   $('picModal').onclick = function (e) { if (e.target === this) this.classList.remove('on'); };
 
   /* 글 나눠주기 — 「연습 필요」 블로거만 한 번에 체크 (다른 사람 체크는 풉니다) */

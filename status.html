@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>블로그 홍보 진행현황 · 인투마케팅</title>
 <link rel="stylesheet" href="fonts/pretendard/pretendard.css?v=1.3.9">
-<link rel="stylesheet" href="app.css?v=261218a">
+<link rel="stylesheet" href="app.css?v=261218b">
 <style>
   body{background:var(--ground)}
   .pg{max-width:900px;margin:0 auto;padding:0 18px 70px}
@@ -52,28 +52,7 @@
   .picitem img{width:100%;height:100%;object-fit:cover;display:block}
   .picitem span{position:absolute;left:5px;top:5px;background:rgba(0,0,0,.6);color:#fff;
            font-size:10.5px;padding:1px 6px;border-radius:20px}
-  /* 사진 넘겨 보기 창 — 카카오톡처럼 검은 바탕에 한 장씩, 좌우로 넘깁니다 (12/18) */
-  .pv{position:fixed;inset:0;z-index:999;background:#0b0b0d;color:#fff;
-      display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
-  .pv-top{display:flex;align-items:center;gap:10px;padding:12px 14px;font-size:13px;flex:none}
-  .pv-top b{font-size:15px;font-variant-numeric:tabular-nums}
-  .pv-top small{color:rgba(255,255,255,.65);font-variant-numeric:tabular-nums}
-  .pv-top a,.pv-top button{color:#fff;background:rgba(255,255,255,.12);border:0;border-radius:8px;
-      padding:7px 11px;font:inherit;font-size:12.5px;cursor:pointer;text-decoration:none}
-  .pv-top .pv-x{margin-left:auto;font-size:20px;line-height:1;padding:5px 11px}
-  .pv-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;
-      touch-action:pan-y pinch-zoom}
-  .pv-stage img{max-width:100%;max-height:100%;object-fit:contain;display:block}
-  .pv-load{position:absolute;color:rgba(255,255,255,.6);font-size:13px}
-  .pv-nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:64px;border:0;
-      border-radius:10px;background:rgba(255,255,255,.12);color:#fff;font-size:28px;cursor:pointer}
-  .pv-nav:disabled{opacity:.2;cursor:default}
-  .pv-prev{left:12px} .pv-next{right:12px}
-  .pv-strip{flex:none;display:flex;gap:6px;overflow-x:auto;padding:10px 14px 14px;scrollbar-width:thin}
-  .pv-strip img{width:52px;height:52px;object-fit:cover;border-radius:6px;opacity:.45;cursor:pointer;
-      flex:none;border:2px solid transparent}
-  .pv-strip img.on{opacity:1;border-color:#fff}
-  @media (max-width:700px){ .pv-nav{display:none} .pv-strip img{width:44px;height:44px} }
+  /* 사진 넘겨 보기 창(.pv) 모양은 app.css 에 있습니다 — 관리자 화면과 같이 씁니다 (12/18) */
   .noteitem{border-top:1px solid var(--line);padding:13px 0}
   .noteitem:first-child{border-top:0;padding-top:0}
   .notebody{white-space:pre-wrap;font-size:13.5px;line-height:1.7;color:var(--ink-2)}

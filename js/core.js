@@ -1202,6 +1202,118 @@ window.ESC = (function () {
      지금은 gate.js 가 적으신 글자로 그때그때 찾습니다 — 미리 받아 두지 않습니다.
      (아래 A.COMMS 는 다른 것입니다 — 로그인한 블로거·관리자 화면에서 이름을 쓰려고 받습니다) */
 
+  /* ── 사진 넘겨 보기 (12/18 이은총 님) ──
+     사진을 누르면 새 창 대신 검은 바탕에 크게 띄우고 카카오톡처럼 넘깁니다.
+     ‹ › · 키보드 ← → · 손가락 좌우 밀기 · 아래 작은 사진 줄. 닫기는 × · Esc · 바깥 누르기 · 폰 「뒤로」.
+     업체 진행현황(status.html)에도 같은 것이 따로 들어 있습니다 — 그 페이지는 core.js 를 안 읽어서요.
+     모양은 app.css 「.pv」.
+     list = [{ url, when(보조 글자), rot(꼬리표로 돌린 각도) }] */
+  var PV = { i: 0, el: null, pushed: false, list: [], built: null };
+  function pvEl(id) { return document.getElementById(id); }
+  A.photoViewer = function (list, start) {
+    if (!list || !list.length) return;
+    PV.list = list;
+    if (!PV.el) {
+      PV.el = document.createElement('div');
+      PV.el.className = 'pv hide';
+      PV.el.innerHTML = '<div class="pv-top"><b id="pvNum"></b><small id="pvWhen"></small>'
+        + '<a id="pvOrig" target="_blank" rel="noopener">원본 새 창</a>'
+        + '<button class="pv-x" id="pvX" aria-label="닫기">×</button></div>'
+        + '<div class="pv-stage" id="pvStage"><span class="pv-load" id="pvLoad">불러오는 중…</span>'
+        + '<img id="pvImg" alt="">'
+        + '<button class="pv-nav pv-prev" id="pvPrev" aria-label="앞 사진">‹</button>'
+        + '<button class="pv-nav pv-next" id="pvNext" aria-label="다음 사진">›</button></div>'
+        + '<div class="pv-strip" id="pvStrip"></div>';
+      document.body.appendChild(PV.el);
+      pvEl('pvX').onclick = function () { pvClose(); };
+      pvEl('pvPrev').onclick = function () { pvGo(PV.i - 1); };
+      pvEl('pvNext').onclick = function () { pvGo(PV.i + 1); };
+      var img = pvEl('pvImg');
+      img.onload = function () { pvEl('pvLoad').classList.add('hide'); pvFit(); };
+      img.onerror = function () { pvEl('pvLoad').textContent = '사진을 불러오지 못했습니다'; };
+      pvEl('pvStage').addEventListener('click', function (e) {
+        if (e.target.id === 'pvStage') pvClose();
+      });
+      pvEl('pvStrip').addEventListener('click', function (e) {
+        var t = e.target.closest('[data-pvs]'); if (t) pvGo(Number(t.dataset.pvs));
+      });
+      /* 손가락으로 밀기 — 두 손가락(확대)일 때는 넘기지 않습니다 */
+      var sx = null, sy = 0, st = pvEl('pvStage');
+      st.addEventListener('touchstart', function (e) {
+        if (e.touches.length !== 1) { sx = null; return; }
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+      }, { passive: true });
+      st.addEventListener('touchend', function (e) {
+        if (sx === null || !e.changedTouches.length) return;
+        if (window.visualViewport && window.visualViewport.scale > 1.05) { sx = null; return; }
+        var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+        sx = null;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) pvGo(PV.i + (dx < 0 ? 1 : -1));
+      }, { passive: true });
+      document.addEventListener('keydown', function (e) {
+        if (!PV.el || PV.el.classList.contains('hide')) return;
+        if (e.key === 'ArrowLeft') pvGo(PV.i - 1);
+        else if (e.key === 'ArrowRight') pvGo(PV.i + 1);
+        else if (e.key === 'Escape') { e.stopPropagation(); pvClose(); }
+      });
+      /* 「뒤로」는 이 창만 닫습니다. 같은 주소에 한 칸 쌓으므로 hashchange(화면 바꾸기)는 안 일어납니다 */
+      window.addEventListener('popstate', function () {
+        if (PV.el && !PV.el.classList.contains('hide')) { PV.pushed = false; pvClose(true); }
+      });
+      window.addEventListener('resize', function () {
+        if (PV.el && !PV.el.classList.contains('hide')) pvFit();
+      });
+    }
+    var strip = pvEl('pvStrip');
+    if (PV.built !== list) {
+      PV.built = list;
+      strip.innerHTML = list.map(function (x, k) {
+        return '<img data-pvs="' + k + '" src="' + A.esc(x.url) + '" loading="lazy" alt="사진 ' + (k + 1) + '"'
+          + (x.rot ? ' style="transform:rotate(' + x.rot + 'deg)"' : '') + '>';
+      }).join('');
+    }
+    PV.el.classList.remove('hide');
+    document.body.style.overflow = 'hidden';
+    if (!PV.pushed) { try { history.pushState({ pv: 1 }, ''); PV.pushed = true; } catch (e) {} }
+    pvGo(start || 0);
+  };
+  /* 꼬리표로 90°·270° 돌린 사진은 가로·세로가 바뀌므로 칸에 맞게 줄입니다 */
+  function pvFit() {
+    var x = PV.list[PV.i] || {}, img = pvEl('pvImg'), st = pvEl('pvStage');
+    var side = x.rot && (x.rot % 180) !== 0;
+    img.style.transform = x.rot ? 'rotate(' + x.rot + 'deg)' : '';
+    img.style.maxWidth = side ? st.clientHeight + 'px' : '';
+    img.style.maxHeight = side ? st.clientWidth + 'px' : '';
+  }
+  function pvGo(i) {
+    if (i < 0 || i >= PV.list.length) return;
+    PV.i = i;
+    var x = PV.list[i], img = pvEl('pvImg'), ld = pvEl('pvLoad');
+    ld.textContent = '불러오는 중…'; ld.classList.remove('hide');
+    img.src = x.url;
+    if (img.complete && img.naturalWidth) ld.classList.add('hide');
+    pvFit();
+    pvEl('pvNum').textContent = (i + 1) + ' / ' + PV.list.length;
+    pvEl('pvWhen').textContent = x.when || '';
+    pvEl('pvOrig').href = x.url;
+    pvEl('pvPrev').disabled = i === 0;
+    pvEl('pvNext').disabled = i === PV.list.length - 1;
+    var strip = pvEl('pvStrip');
+    strip.querySelectorAll('img.on').forEach(function (y) { y.classList.remove('on'); });
+    var th = strip.querySelector('[data-pvs="' + i + '"]');
+    if (th) {
+      th.classList.add('on');
+      strip.scrollLeft = th.offsetLeft - strip.clientWidth / 2 + th.offsetWidth / 2;
+    }
+    [i - 1, i + 1].forEach(function (k) { if (PV.list[k]) { var p = new Image(); p.src = PV.list[k].url; } });
+  }
+  function pvClose(fromBack) {
+    if (!PV.el) return;
+    PV.el.classList.add('hide');
+    document.body.style.overflow = '';
+    if (PV.pushed && !fromBack) { PV.pushed = false; history.back(); }
+  }
+
   A.$('btnReload').onclick = function () { A.boot(); };
 
   return A;

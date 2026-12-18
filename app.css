@@ -809,3 +809,28 @@ tr.seen td:first-child{box-shadow:inset 4px 0 0 var(--amber)}
 .i-video{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5'/%3E%3Crect x='2' y='6' width='14' height='12' rx='2'/%3E%3C/svg%3E")}
 .i-wallet{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1'/%3E%3Cpath d='M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4'/%3E%3C/svg%3E")}
 .i-x{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18'/%3E%3Cpath d='m6 6 12 12'/%3E%3C/svg%3E")}
+
+/* 사진 넘겨 보기 창 — 카카오톡처럼 검은 바탕에 한 장씩, 좌우로 넘깁니다 (12/18)
+ 업체 진행현황(status.html)과 관리자 사진 창(core.js A.photoViewer)이 같이 씁니다.
+ 관리자 사진 창(.picwrap z-index 60) 위에 떠야 해서 999 입니다 */
+.pv{position:fixed;inset:0;z-index:999;background:#0b0b0d;color:#fff;
+    display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
+.pv-top{display:flex;align-items:center;gap:10px;padding:12px 14px;font-size:13px;flex:none}
+.pv-top b{font-size:15px;font-variant-numeric:tabular-nums}
+.pv-top small{color:rgba(255,255,255,.65);font-variant-numeric:tabular-nums}
+.pv-top a,.pv-top button{color:#fff;background:rgba(255,255,255,.12);border:0;border-radius:8px;
+    padding:7px 11px;font:inherit;font-size:12.5px;cursor:pointer;text-decoration:none}
+.pv-top .pv-x{margin-left:auto;font-size:20px;line-height:1;padding:5px 11px}
+.pv-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;
+    touch-action:pan-y pinch-zoom}
+.pv-stage img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.pv-load{position:absolute;color:rgba(255,255,255,.6);font-size:13px}
+.pv-nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:64px;border:0;
+    border-radius:10px;background:rgba(255,255,255,.12);color:#fff;font-size:28px;cursor:pointer}
+.pv-nav:disabled{opacity:.2;cursor:default}
+.pv-prev{left:12px} .pv-next{right:12px}
+.pv-strip{flex:none;display:flex;gap:6px;overflow-x:auto;padding:10px 14px 14px;scrollbar-width:thin}
+.pv-strip img{width:52px;height:52px;object-fit:cover;border-radius:6px;opacity:.45;cursor:pointer;
+    flex:none;border:2px solid transparent}
+.pv-strip img.on{opacity:1;border-color:#fff}
+@media (max-width:700px){ .pv-nav{display:none} .pv-strip img{width:44px;height:44px} }
