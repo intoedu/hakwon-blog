@@ -1431,8 +1431,9 @@
       + '<th style="border-left:2px solid var(--line)">인원</th><th></th>'
       + '<th style="border-left:2px solid var(--line)">담당자 · 연락처</th></tr></thead><tbody>'
       + A.COMMS.map(function (c) {
+        /* 쉬는 블로거는 인원 · 멤버 보기에서도 뺍니다 — 블로거 목록의 「쉬는 블로거」에서만 (2026-12-20 이은총 님) */
         var n = A.PEOPLE.filter(function (p) {
-          return p.community_id === c.id && (p.status === 'approved' || p.status === 'paused');
+          return p.community_id === c.id && p.status === 'approved';
         }).length;
         /* 입력칸 하나 — 담당자 칸은 이것을 둘 포개어 씁니다.
            🔴 크기는 app.css 의 .commtbl .inp 가 정합니다. 여기에 다시 적지 마세요. */
@@ -1444,7 +1445,7 @@
           return '<td' + (tdStyle ? ' style="' + tdStyle + '"' : '') + '>' + inpc(f, ph) + '</td>';
         }
         var mem = A.PEOPLE.filter(function (p) {
-          return p.community_id === c.id && ['approved', 'paused', 'pending', 'hold'].indexOf(p.status) >= 0;
+          return p.community_id === c.id && ['approved', 'pending', 'hold'].indexOf(p.status) >= 0;
         });
         return '<tr>' + cell('name', '이름') + cell('leader_name', '리더') + cell('leader_phone', '연락처')
           + cell('bank_name', '국민', 'border-left:2px solid var(--line)')
@@ -1468,8 +1469,7 @@
               return '<span class="m">' + A.lvBadge(p.level) + ' <b>' + esc(p.name) + '</b>'
                 + (p.status === 'approved'
                   ? ' <span class="mono">이번 달 ' + (s2.done_month || 0) + '편 · 누적 ' + (s2.done_total || 0) + '편</span>'
-                  : ' ' + { pending: '<span class="chip c-wait">대기</span>', hold: '<span class="chip c-off">보류</span>',
-                    paused: '<span class="chip c-off">쉬는 중</span>' }[p.status])
+                  : ' ' + { pending: '<span class="chip c-wait">대기</span>', hold: '<span class="chip c-off">보류</span>' }[p.status])
                 + '</span>';
             }).join('') + '</div></td></tr>' : '');
       }).join('') + '</tbody></table></div>' : A.empty('공동체가 없습니다.');
