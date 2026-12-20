@@ -365,7 +365,7 @@
     $('tcWait').textContent = cnt('pending');
     /* 검수자·관리자로 올라간 사람은 빼고 셉니다 (병행 표시한 사람은 포함) */
     $('tcList').textContent = A.PEOPLE.filter(function (p) {
-      return ['approved', 'paused'].indexOf(p.status) >= 0
+      return p.status === 'approved'      /* 쉬는 블로거는 빼고 셉니다 — 목록 「전체」와 같은 수 (12/20) */
         && (!blogRoleOf(p.id) || p.also_blogging);
     }).length;
     $('acWait').textContent = cnt('pending');
@@ -702,21 +702,24 @@
         「쉬는 블로거 + 교육 미이수」 = 둘 중 하나라도 해당하는 사람 수입니다.
         한 사람이 두 조건에 다 걸려도 한 번만 셉니다.
      숫자는 위 거르개(공동체·단계·이름)를 적용한 뒤 세므로,
-     「논산 + 교육 미이수」처럼 좁혀 볼 수 있습니다. */
+     「논산 + 교육 미이수」처럼 좁혀 볼 수 있습니다.
+     🔴 쉬는 블로거는 「쉬는 블로거」 칩에서만 보입니다 (2026-12-20 이은총 님).
+        전체 · 교육 미이수 · 교육 이수 · 연습 필요의 숫자와 목록에서 모두 빠집니다. */
   var LIST_FILTERS = [];
+  function resting(p) { return p.status === 'paused'; }
   var LIST_CHIPS = [
     { k: 'paused',   ko: '쉬는 블로거', tip: '쉬게 한 분입니다. 글을 받지 않습니다',
-      f: function (p) { return p.status === 'paused'; } },
+      f: resting },
     { k: 'edu_no',   ko: '교육 미이수', tip: '필수 교육 영상·요약이 아직 끝나지 않았습니다. 글을 배정할 수 없습니다',
-      f: function (p) { return !stat(p.id).ready; } },
+      f: function (p) { return !resting(p) && !stat(p.id).ready; } },
     { k: 'edu_ok',   ko: '교육 이수',   tip: '교육이 끝나 글을 받을 수 있습니다',
-      f: function (p) { return !!stat(p.id).ready; } },
+      f: function (p) { return !resting(p) && !!stat(p.id).ready; } },
     { k: 'practice', ko: '연습 필요',   tip: '교육은 끝났는데 연습글을 다 올리지 않았습니다. 교육 이수에도 들어갑니다.',
-      f: function (p) { return !!stat(p.id).ready && needsPractice(p.id); } }
+      f: function (p) { return !resting(p) && !!stat(p.id).ready && needsPractice(p.id); } }
   ];
   /* 고른 칩 중 하나라도 해당하면 포함 (합집합) */
   function listPick(p) {
-    if (!LIST_FILTERS.length) return true;
+    if (!LIST_FILTERS.length) return !resting(p);
     return LIST_CHIPS.some(function (c) {
       return LIST_FILTERS.indexOf(c.k) >= 0 && c.f(p);
     });
@@ -725,7 +728,8 @@
     var box = $('listFilter'); if (!box) return;
     var picked = base.filter(listPick).length;
     box.innerHTML = '<button data-listf=""' + (LIST_FILTERS.length ? '' : ' class="on"')
-      + ' title="거르기를 모두 끕니다">전체 ' + base.length + '</button>'
+      + ' title="거르기를 모두 끕니다. 쉬는 블로거는 빠져 있습니다">전체 '
+      + base.filter(function (p) { return !resting(p); }).length + '</button>'
       + LIST_CHIPS.map(function (c) {
         var n = base.filter(c.f).length;
         return '<button data-listf="' + c.k + '"'
@@ -756,10 +760,15 @@
 
     /* 칩 숫자는 거르개를 걸기 «전» 수입니다 — 눌러도 다른 칩 숫자가 흔들리지 않게 */
     renderListFilter(rows);
+    var restN = rows.filter(resting).length;
     rows = rows.filter(listPick);
     if (!rows.length) {
       $('listBox').innerHTML = A.empty(LIST_FILTERS.length
-        ? '고르신 조건에 해당하는 블로거가 없습니다.' : '해당하는 블로거가 없습니다.');
+        ? '고르신 조건에 해당하는 블로거가 없습니다.' : '해당하는 블로거가 없습니다.')
+        /* 이름으로 찾은 분이 쉬는 중이면 「없는 사람」으로 오해하지 않게 */
+        + (restN && LIST_FILTERS.indexOf('paused') < 0
+          ? '<div class="mono" style="text-align:center;margin-top:8px">쉬는 블로거 중에는 '
+            + restN + '명 있습니다. 위 「쉬는 블로거」를 눌러 보세요.</div>' : '');
       return;
     }
 
