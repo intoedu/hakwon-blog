@@ -836,6 +836,12 @@
     var form = '<div class="sec">이 순서대로 쓰시면 됩니다</div><div class="formdoc">'
       + '<div class="fh">노란 <span class="mine">직접</span> 표시가 있는 세 곳만 직접 쓰세요. 나머지는 붙여넣기입니다</div>'
       + fl('제목', '25~35자 · 정해준 검색어를 앞쪽에<br><span style="color:var(--ink)">예) ' + esc(p.keyword || '') + ' 정리</span>')
+      /* 🔴 광고 표기 = 제목 바로 다음, 글 첫 줄 (2026-12-19 결정 · 예전엔 맨 아래).
+         공정위 추천·보증 심사지침(2024-12-01~)이 블로그는 「제목 또는 첫 부분」에 표시하라고 합니다.
+         ⚠️ 광고 표기는 정보팩에 **없습니다.** 글마다 문장이 달라서 위쪽에 따로 뜹니다.
+         광고 표기 누락은 법 위반이고 약관 제11조상 원고료 보류 사유입니다. */
+      + fl('광고 표기', '<b style="color:var(--ink)">위의 [문구 복사]</b>를 눌러 <b style="color:var(--ink)">제목 바로 아래, 글 첫 줄</b>에 그대로 넣으세요'
+        + '<br><span class="mono">맨 아래가 아닙니다. 정보팩에는 안 들어 있고, 글마다 문장이 다릅니다</span>')
       + fl('도입', '3~4줄 · 검색한 사람 상황으로 시작', true)
       + fl('사진 1', '건물 바깥이나 간판')
       + fl('본문 1', '4~6줄 · 위에서 정해준 내용으로', true)
@@ -852,11 +858,6 @@
         + '<br><span class="mono">홈페이지 주소는 <b style="color:var(--ink)">위 정보 박스에 이미 있으니</b> 또 넣지 마세요</span>')
       + fl('태그', tagCount(p) ? '아래에 정해 둔 ' + tagCount(p) + '개를 그대로 넣으세요'
         : '7~10개')
-      /* ⚠️ 광고 표기는 정보팩에 **없습니다.** 글마다 문장이 달라서 위쪽에 따로 뜹니다.
-         「정보팩에 들어 있습니다」라고 되어 있어, 넣은 줄 알고 빠뜨릴 수 있었습니다.
-         광고 표기 누락은 법 위반이고 약관 제11조상 원고료 보류 사유입니다. */
-      + fl('광고 표기', '<b style="color:var(--ink)">위의 [문구 복사]</b>를 눌러 맨 아래에 한 줄로 그대로 넣으세요'
-        + '<br><span class="mono">정보팩에는 안 들어 있습니다. 글마다 문장이 다릅니다</span>')
       + '</div>'
       + '<div class="grid g2" style="margin-top:14px">'
       + '<div class="card"><label class="f">분량</label><div style="font-size:20px;font-weight:750">1,200~1,500자</div></div>'
@@ -971,7 +972,7 @@
         ? '<div class="note" style="margin-bottom:12px"><b>올리기 전에 확인해 주세요.</b><br>'
           + '· ' + dailyRule() + '<br>'
           + '· 제목에 <b>' + esc(p.keyword || '') + '</b> 이 들어갔는지<br>'
-          + '· 맨 아래 광고 표기가 있는지</div>'
+          + '· <b>글 첫 줄</b>에 광고 표기가 있는지</div>'
           + faceBox('사진에 학생·학부모 얼굴이 나왔다면')
         : '')
       + '<label class="f">올린 글 주소</label>'
@@ -1223,7 +1224,7 @@
   function adBlock(p) {
     var line = adLineOf(p);
     if (!line) return '';
-    return '<div class="adbox"><label class="f">맨 아래에 넣을 광고 표시 문구 '
+    return '<div class="adbox"><label class="f">글 첫 줄(제목 바로 아래)에 넣을 광고 표시 문구 '
       + '<small>글마다 다릅니다 · 이 글은 이 문장을 쓰세요</small></label>'
       + '<div class="adline" id="adLine">' + esc(line) + '</div>'
       + '<button class="btn btn-s" id="btnCopyAd">문구 복사</button>'
