@@ -14,7 +14,7 @@
      GitHub Pages 가 cache-control: max-age=600 을 주어서, 이것이 없으면 고친 뒤
      10분 동안 옛 화면이 보입니다. 🔑 js/ 나 app.css 를 고치면 이 번호도 같이 올리세요. -->
 <link rel="stylesheet" href="fonts/pretendard/pretendard.css?v=1.3.9">
-<link rel="stylesheet" href="app.css?v=261221a">
+<link rel="stylesheet" href="app.css?v=261221b">
 </head>
 <body>
 
@@ -1154,7 +1154,9 @@
               <label><input type="checkbox" class="rj" value="사진이 모자랍니다 (2장 미만)"> 사진이 모자랍니다 (2장 미만)</label>
               <label><input type="checkbox" class="rj" value="제목에 정해준 검색어가 없습니다"> 제목에 정해준 검색어가 없습니다</label>
               <label><input type="checkbox" class="rj" value="전화번호·주소가 틀렸습니다"> 전화번호 · 주소가 틀렸습니다</label>
-              <label><input type="checkbox" class="rj" value="광고 표기가 빠졌습니다"> 광고 표기가 빠졌습니다</label>
+              <!-- 🔴 2026-12-21 블로그-1221-1 — 광고 표시는 글 첫 줄(옛 문구 「광고 표기가 빠졌습니다」는 admin.js RJ_KNOWN 에 남겨 둠).
+                   그 전에 낸 원고는 이 이유로 돌려보내지 않습니다 — 블로거가 올릴 때 첫 줄로 옮깁니다 -->
+              <label><input type="checkbox" class="rj" value="광고 표시 문구가 글 첫 줄에 없습니다"> 광고 표시 문구가 글 첫 줄에 없습니다 <span class="mono">(12/21 전에 낸 원고는 이 이유로 돌려보내지 마세요. 올릴 때 첫 줄로 옮깁니다)</span></label>
               <!-- 🔴 블로거는 학원에 가지 않고 고객이 준 사진·자료로 씁니다 (2026-10-01 확인).
                    그래서 두 가지가 다른 문제입니다 — 다녀온 척(거짓 체험) · 없는 사실 지어내기(사실 창작).
                    공정위 추천·보증 심사지침상 경험하지 않은 것을 경험한 것처럼 쓰면 거짓 추천·보증입니다
@@ -1530,10 +1532,10 @@
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/core.js?v=261221a"></script>
-<script src="js/gate.js?v=261221a"></script>
-<script src="js/admin.js?v=261221a"></script>
-<script src="js/blogger.js?v=261221a"></script>
+<script src="js/core.js?v=261221b"></script>
+<script src="js/gate.js?v=261221b"></script>
+<script src="js/admin.js?v=261221b"></script>
+<script src="js/blogger.js?v=261221b"></script>
 <script>ESC.boot();</script>
 </body>
 </html>

@@ -896,9 +896,6 @@
         + '문서 오른쪽 위 [공유]를 누르고 아래쪽 [제한됨]을 눌러 '
         + '[링크가 있는 모든 사용자]로 바꿔 주세요.<br>'
         + '이렇게 하지 않으시면 저희 화면에 권한 요청만 뜨고 검수가 그만큼 늦어집니다.</div>'
-        + '<label class="row" style="gap:8px;margin-top:10px;cursor:pointer;font-size:13.5px">'
-        + '<input type="checkbox" id="docShared"> '
-        + '<span>공유 설정을 [링크가 있는 모든 사용자]로 바꿨습니다</span></label>'
         /* ⭐ 모자이크는 예민한 문제라 두 번 짚습니다 —
               여기서 「알고 있다」, 올릴 때 「가렸다」. 원고 단계에서 미리 알아야
               사진을 다시 찍거나 고르는 수고를 덜 수 있습니다. */
@@ -911,6 +908,7 @@
         + '<span>올릴 때 사람 얼굴을 가려야 한다고 알고 있습니다</span></label>'
         + '<div style="margin-top:12px"><label class="f">남길 말 (안 쓰셔도 됩니다)</label>'
         + '<input class="inp" id="docMemo" value="' + esc(p.memo || '') + '"></div>'
+        + ckList('ckSubmit', '원고를 내기 전에, 한 것을 모두 체크해 주세요', submitChecks(p))
         + '<div class="row" style="margin-top:14px"><button class="btn btn-a" id="btnSubmit">원고 내기</button>'
         + '<span class="mono">아직 블로그에 올리지 마세요. 통과된 다음에 올립니다</span></div></div>';
 
@@ -966,15 +964,16 @@
           + (p.review_note ? '<br><br>' + esc(p.review_note) : '')
           + '<br><br>① 내 블로그에서 그 글을 열어 <b>[수정]</b>으로 고쳐 주세요. <b>지우고 새로 올리지 마세요</b> — 주소가 바뀌고 검색 순위가 처음부터 다시 쌓입니다.<br>'
           + '② 고친 뒤 아래 주소가 그대로면 그냥 두고 <b>[다 고쳤습니다]</b>를 눌러 주세요. 처음 올린 날은 그대로 남습니다.</div>'
-          + faceBox('사진에 학생·학부모 얼굴이 나왔다면')
         : '')
       + (canPub && !up && !fx
         ? '<div class="note" style="margin-bottom:12px"><b>올리기 전에 확인해 주세요.</b><br>'
           + '· ' + dailyRule() + '<br>'
-          + '· 제목에 <b>' + esc(p.keyword || '') + '</b> 이 들어갔는지<br>'
-          + '· <b>글 첫 줄</b>에 광고 표기가 있는지</div>'
-          + faceBox('사진에 학생·학부모 얼굴이 나왔다면')
+          + '· 제목에 <b>' + esc(p.keyword || '') + '</b> 이 들어갔는지</div>'
+          /* 🔴 12/21 전에 낸 원고는 광고 문구가 맨 아래일 수 있습니다 — 원고로 돌려보내지 않고 올릴 때 옮깁니다 (블로그-1221-1) */
+          + (adLineOf(p) ? '<div class="note warn" style="margin-bottom:12px"><b>광고 표시 문구는 글 맨 위 첫 줄입니다.</b> '
+            + '원고에서 맨 아래에 두셨다면 블로그에 올릴 때 <b>제목 바로 아래 첫 줄</b>로 옮겨 주세요. 원고는 다시 내지 않으셔도 됩니다.</div>' : '')
         : '')
+      + (canPub && !up ? ckList('ckPublish', '주소를 넣기 전에, 한 것을 모두 체크해 주세요', publishChecks(p)) : '')
       + '<label class="f">올린 글 주소</label>'
       + '<input class="inp" id="pubUrl" placeholder="https://blog.naver.com/…" '
       + 'value="' + esc(p.published_url || '') + '"'
@@ -1034,11 +1033,7 @@
     if ($('btnSubmit')) $('btnSubmit').onclick = async function () {
       var u = $('docUrl').value.trim();
       if (!/^https?:\/\//.test(u)) { A.toast('구글 문서 링크를 넣어 주세요'); return; }
-      if (!$('docShared').checked) {
-        A.toast('공유 설정을 바꾸셨는지 확인하고 체크해 주세요');
-        $('docShared').closest('label').style.color = 'var(--bad)';
-        return;
-      }
+      if (ckMissing('ckSubmit')) { A.toast('체크하지 않은 칸이 있습니다. 빨간 칸을 확인해 주세요'); return; }
       /* ⚠️ 서버도 막습니다 — 여기서 먼저 잡아야 「왜 안 되지」를 안 겪습니다 */
       if (!$('faceKnow') || !$('faceKnow').checked) {
         A.toast('얼굴 가리기 안내를 읽고 체크해 주세요');
@@ -1061,11 +1056,9 @@
     if ($('btnPublish')) $('btnPublish').onclick = async function () {
       var u = $('pubUrl').value.trim();
       if (!/^https?:\/\//.test(u)) { A.toast('올린 글 주소를 넣어 주세요'); return; }
-      /* ⚠️ 서버도 막지만, 여기서 먼저 잡아야 「왜 안 되지」를 안 겪습니다 */
-      if (!faceChecked()) {
-        A.toast('사람 얼굴을 가렸는지 확인에 체크해 주세요');
-        var fb = $('faceOk'); if (fb) fb.closest('.note').scrollIntoView({ block: 'center' });
-        return;
+      /* ⚠️ 서버도 faceOk 를 막지만, 여기서 먼저 잡아야 「왜 안 되지」를 안 겪습니다 */
+      if (ckMissing('ckPublish') || !faceChecked()) {
+        A.toast('체크하지 않은 칸이 있습니다. 빨간 칸을 확인해 주세요'); return;
       }
       this.disabled = true;
       try {
@@ -1077,6 +1070,60 @@
     };
     lockPreview();          /* 글을 넘겨봐도 계속 잠겨 있게 */
   }
+  /* ── 원고 내기 · 올리기 전 체크 칸 (2026-12-21 블로그-1221-1 · 대표 결정) ──
+     🔴 문장은 블로그 창이 준 그대로입니다(블로거가 「내가 했다」고 체크하는 말투).
+     그 글에 해당하지 않는 칸(광고 문구 · 태그 · 받은 사진 · 정보팩이 없는 글)은 그리지 않습니다 — 체크할 수 없어 막히면 안 됩니다.
+     체크는 저장하지 않습니다. 화면을 다시 그리면 늘 빈 칸이라, 다시 내는 글도 처음부터 체크합니다.
+     faceOk 는 리뷰 화면 faceBox 와 같은 id 입니다(서버 post_publish 의 p_face_ok). faceKnow 는 따로 그대로 둡니다. */
+  function ckList(id, title, items) {
+    items = items.filter(Boolean);
+    if (!items.length) return '';
+    return '<div class="checks" id="' + id + '"><p>' + title + '</p>'
+      + items.map(function (it) {
+          return '<label><input type="checkbox" class="ck" id="' + it[0] + '"> <span>' + it[1] + '</span></label>';
+        }).join('') + '</div>';
+  }
+  /* 빠진 칸을 빨갛게 하고 첫 번째 빠진 칸으로 옮깁니다. 다 체크했으면 null */
+  function ckMissing(id) {
+    var box = $(id); if (!box) return null;
+    var first = null;
+    box.querySelectorAll('input.ck').forEach(function (b) {
+      var l = b.closest('label');
+      l.style.color = b.checked ? '' : 'var(--bad)';
+      if (!b.checked && !first) first = l;
+    });
+    if (first) first.scrollIntoView({ block: 'center' });
+    return first;
+  }
+  function submitChecks(p) {
+    var f = A.FORM || {};
+    var len = Number(f.length_min) || 1200;
+    var ph = Number(f.photos_min) || 2;
+    var got = myPhotos(p).length;
+    if (got && got < ph) ph = got;        /* 받은 사진이 기준보다 적으면 받은 만큼만 — 체크할 수 없어 막히지 않게 */
+    return [
+      p.keyword ? ['ckKw', '센터에서 정해 준 검색어를 제목에 그대로 넣었다.'] : null,
+      ['ckLen', A.won(len) + '자 넘게 썼다.'],
+      ['ckNoVisit', '「상담받고 왔어요」처럼 다녀온 척하지 않고, 「찾는 분들을 위해 정리했습니다」처럼 썼다.'],
+      ['ckFact', '받은 자료에 있는 사실만 썼다.'],
+      ['ckGuideTxt', '「[본문1]」「[정보박스]」 같은 안내용 글자를 모두 지웠다.'],
+      (got || p.photo_note) ? ['ckPhoto', '센터에서 받은 사진을 ' + ph + '장 이상 넣었다.'] : null,
+      p.info_pack ? ['ckInfo', '업체 정보(상호 · 주소 · 전화번호)를 정보팩 그대로 넣었다.'] : null,
+      tagCount(p) ? ['ckTag', '정해 준 태그를 그대로 넣었다.'] : null,
+      adLineOf(p) ? ['ckAd', '광고 표시 문구를 글 맨 위 첫 줄에 그대로 넣었다.'] : null,
+      ['docShared', '구글 문서를 [링크가 있는 모든 사용자]로 공유했다.']
+    ];
+  }
+  function publishChecks(p) {
+    return [
+      ['faceOk', '사진 속 얼굴을 모두 모자이크나 블러로 가렸다.'],
+      adLineOf(p) ? ['ckAdUp', '올린 글을 열어, 광고 표시 문구가 첫 줄에 보이는 것을 확인했다.'] : null,
+      ['ckMap', '네이버 지도에서 그 업체를 찾아 넣었다.'],
+      ['ckFont', '글꼴을 섞어 쓰지 않았고, 형광펜과 글자 색은 중요한 곳에만 썼다.'],
+      ['ckPublic', '전체 공개로 올렸다.']
+    ];
+  }
+
   /* ── 사람 얼굴 가렸는지 확인 ──
      ⚠️ 학원이 보낸 사진에는 **학생 얼굴**이, 리뷰 사진에는 **손님 얼굴**이 들어 있습니다.
      「블로그에서 모자이크 하면 되지」라고 넘어갔다가 실제로 안 한 채 올라간 글이

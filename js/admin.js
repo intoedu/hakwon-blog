@@ -5299,7 +5299,8 @@
         승인된 본문은 건드리지 않습니다 — 값만 채웁니다. 문장을 고칠 때는 길이를 짧게 두십시오.
      🔑 그 전에는 「올라간 글에 문제가 있습니다」 한 줄만 메모로 갔고 사유 자리는 「-」였습니다. */
   var UNV_REASONS = [
-    '광고 표시 문구가 없습니다',
+    /* 2026-12-21 블로그-1221-1 — 광고 표시는 글 첫 줄. 옛 문구 「광고 표시 문구가 없습니다」는 RJ_KNOWN 에 남김 */
+    '광고 표시 문구가 글 첫 줄에 없습니다',
     '사진 속 사람 얼굴을 가리지 않았습니다',
     '받은 사진이 아닌 사진이 있습니다',
     '제목에 정해준 검색어가 없습니다',
@@ -5310,6 +5311,9 @@
     '네이버 지도(장소)가 빠졌습니다',
     '글꼴 · 글자 색 · 형광펜이 정해진 모양과 다릅니다'
   ];
+  /* 이미 올린 글은 이번 바뀜(광고 표시 첫 줄)으로 건드리지 않습니다 (블로그-1221-1) */
+  var UNV_HINT = {};
+  UNV_HINT['광고 표시 문구가 글 첫 줄에 없습니다'] = '12/21 전에 올린 글은 맨 아래에 있어도 됩니다. 이 이유로 돌려보내지 마세요';
   function unvBox(p) {
     return '<div class="hide" data-unvbox="' + p.id + '"'
       + ' style="flex-basis:100%;border-top:1px solid var(--line);margin-top:12px;padding-top:12px">'
@@ -5323,7 +5327,8 @@
       + '<b>원고부터 다시</b> <span class="mono">— 내용이 틀렸을 때만. 원고를 다시 내고 검수부터 다시 합니다</span></label></div>'
       + '<div class="checks"><p>무엇이 문제인지 모두 고르세요. <b>고르신 그대로 블로거에게 갑니다.</b></p>'
       + UNV_REASONS.map(function (r) {
-          return '<label><input type="checkbox" data-unvr="' + p.id + '" value="' + esc(r) + '"> ' + esc(r) + '</label>';
+          return '<label><input type="checkbox" data-unvr="' + p.id + '" value="' + esc(r) + '"> ' + esc(r)
+            + (UNV_HINT[r] ? ' <span class="mono">(' + esc(UNV_HINT[r]) + ')</span>' : '') + '</label>';
         }).join('')
       + '<label><input type="checkbox" data-unvetc="' + p.id + '"> 기타 '
       + '<span class="mono">(위에 없는 것은 직접 적어 주세요)</span></label></div>'
@@ -5920,8 +5925,10 @@
   /* ── 검수 기록 보기 — 검수 일을 일어난 순서대로(최근이 위) ── */
   var PG_LK = 'all', PG_LP = 'month';
   var RJ_KNOWN = ['다른 글과 내용이 겹칩니다', '분량이 모자랍니다 (1,200자 미만)', '사진이 모자랍니다 (2장 미만)',
-    '제목에 정해준 검색어가 없습니다', '전화번호·주소가 틀렸습니다', '광고 표기가 빠졌습니다',
-    '직접 다녀온 것처럼 썼습니다', '주신 자료에 없는 내용을 지어냈습니다'];   /* index.html 돌려보내기 칩(.rj)과 같은 글자 */
+    '제목에 정해준 검색어가 없습니다', '전화번호·주소가 틀렸습니다', '광고 표시 문구가 글 첫 줄에 없습니다',
+    '직접 다녀온 것처럼 썼습니다', '주신 자료에 없는 내용을 지어냈습니다',
+    /* 옛 문구 — 12/21 전 기록이 「기타」로 빠지지 않게 남겨 둡니다 (블로그-1221-1) */
+    '광고 표기가 빠졌습니다', '광고 표시 문구가 없습니다'];   /* index.html 돌려보내기 칩(.rj)과 같은 글자 */
   function renderPgLog(base) {
     var box = $('pgLog'); if (!box) return;
     var ids = {}; base.forEach(function (p) { ids[p.id] = p; });
