@@ -4410,17 +4410,17 @@
       var here = POSTS.filter(function (y) { return y.order_id === oid && y.blogger_id === p.id; }).length;
       var bk = blockOf(oid, p.id);
       if (bk) {
-        return '<label class="pickrow" style="opacity:.55;cursor:not-allowed" title="' + esc(bk.memo || '') + '"><input type="checkbox" disabled>'
+        return '<label class="pickrow" data-pname="' + esc(p.name) + '" style="opacity:.55;cursor:not-allowed" title="' + esc(bk.memo || '') + '"><input type="checkbox" disabled>'
           + '<span><b>' + esc(p.name) + '</b> <span class="chip c-bad"><i class="ic i-ban"></i> 이 업체 제외</span>'
           + ' <span class="mono">' + esc(A.commName(p.community_id)) + '</span></span>'
           + '<span class="sub">' + esc(bk.memo || '위 「이 업체 글을 안 받을 사람」에 있습니다') + '</span></label>';
       }
       if (!s.ready) {
-        return '<label class="pickrow" style="opacity:.55;cursor:not-allowed"><input type="checkbox" disabled>'
+        return '<label class="pickrow" data-pname="' + esc(p.name) + '" style="opacity:.55;cursor:not-allowed"><input type="checkbox" disabled>'
           + '<span><b>' + esc(p.name) + '</b> <span class="mono">' + esc(A.commName(p.community_id)) + '</span></span>'
           + '<span class="sub" style="color:var(--bad)">' + esc(whyNotReady(p, trackOfOrder(oid))) + '</span></label>';
       }
-      return '<label class="pickrow drop" data-drop="' + p.id + '">'
+      return '<label class="pickrow drop" data-pname="' + esc(p.name) + '" data-drop="' + p.id + '">'
         + '<input type="checkbox" class="pk-ppl" value="' + p.id + '"' + (needsPractice(p.id) ? ' data-practice="1"' : '') + '>'
         + '<span><b>' + esc(p.name) + '</b>'
         + (p.wants_more ? ' <span class="chip c-ok"><i class="ic i-star-fill"></i> 많이 원함</span>' : '')
@@ -4432,8 +4432,27 @@
     }).join('') : '<div class="empty">승인된 블로거가 없습니다.</div>';
 
     renderMonthLoad();
-    $('allPosts').checked = false; $('allPeople').checked = false;
+    $('allPosts').checked = false;
+    /* 목록을 새로 그리면(배정을 마침 · 다른 업체를 고름) 체크가 다 비므로 이름 칸도 같이 비웁니다 */
+    $('pplFind').value = ''; pplFilter();
     refreshPick();
+  }
+  /* 이름으로 찾기 (2026-12-29 · 블로그-1229-7) — 줄을 «가리기만» 합니다. 다시 그리면 앞서 체크한 사람이 풀립니다.
+     가려진 사람도 체크돼 있으면 배정되므로, 고른 사람 이름은 머리줄에 늘 보여 줍니다(refreshPick) */
+  function pplFilter() {
+    function k(v) { return String(v || '').replace(/\s+/g, '').toLowerCase(); }
+    var q = k($('pplFind').value), rows = document.querySelectorAll('#peopleList .pickrow'), n = 0;
+    [].forEach.call(rows, function (r) {
+      var on = !q || k(r.dataset.pname).indexOf(q) >= 0;
+      r.classList.toggle('hide', !on); if (on) n++;
+    });
+    $('pplNone').classList.toggle('hide', !q || !!n);
+    /* 맨 위 전체 체크는 «지금 보이는 사람» 기준입니다 */
+    var see = pplSeen();
+    $('allPeople').checked = !!see.length && see.every(function (c) { return c.checked; });
+  }
+  function pplSeen() {
+    return [].slice.call(document.querySelectorAll('#peopleList .pickrow:not(.hide) .pk-ppl'));
   }
   function picked(cls) {
     return [].map.call(document.querySelectorAll('.' + cls + ':checked'), function (c) { return c.value; });
@@ -4441,6 +4460,13 @@
   function refreshPick() {
     var a = picked('pk-post').length, b = picked('pk-ppl').length;
     $('cPosts').textContent = a; $('cPeople').textContent = b;
+    /* 고른 사람 이름 — 이름이 똑같은 사람이 있으면 공동체까지 적습니다 */
+    var ids = picked('pk-ppl');
+    $('pplNames').textContent = !b ? '' : ' · ' + ids.map(function (id) {
+      var p = A.PEOPLE.filter(function (x) { return x.id === id; })[0] || {};
+      var twin = A.PEOPLE.some(function (x) { return x.id !== id && x.status === 'approved' && x.name === p.name; });
+      return (p.name || '') + (twin ? '(' + A.commName(p.community_id) + ')' : '');
+    }).join(', ');
     $('doAssign').disabled = !(a && b);
     $('doAuto').disabled = !a;            /* 자동은 사람을 안 골라도 됩니다 */
     $('assignHint').textContent = !a ? '왼쪽에서 글을 고르세요'
@@ -4529,6 +4555,7 @@
 
   $('asOrder').onchange = function () { $('asWeek').value = ''; renderAssign(); };
   $('asWeek').onchange = renderAssign;
+  $('pplFind').oninput = pplFilter;
   $('doAssign').onclick = async function () {
     if (noDateStop(picked('pk-post'))) return;
     if (photoTagStop(picked('pk-post'))) return;
@@ -8895,7 +8922,7 @@
     if (e.target.id === 'allPosts')
       document.querySelectorAll('.pk-post').forEach(function (c) { c.checked = e.target.checked; });
     if (e.target.id === 'allPeople')
-      document.querySelectorAll('.pk-ppl').forEach(function (c) { c.checked = e.target.checked; });
+      pplSeen().forEach(function (c) { c.checked = e.target.checked; });   /* 이름을 찾는 중이면 보이는 사람만 */
     if (e.target.classList.contains('pk-post') || e.target.classList.contains('pk-ppl')
       || e.target.id === 'allPosts' || e.target.id === 'allPeople') refreshPick();
 
@@ -8946,6 +8973,7 @@
   if ($('selPractice')) $('selPractice').onclick = function () {
     var boxes = document.querySelectorAll('.pk-ppl'), n = 0;
     [].forEach.call(boxes, function (c) { c.checked = !!c.dataset.practice; if (c.checked) n++; });
+    $('pplFind').value = ''; pplFilter();
     $('allPeople').checked = false;
     refreshPick();
     A.toast(n ? '연습 필요 블로거 ' + n + '명을 체크했습니다' : '지금 맡길 수 있는 사람 중 연습 필요 블로거가 없습니다');

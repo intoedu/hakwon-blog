@@ -4,6 +4,7 @@
   var $ = A.$, esc = A.esc, won = A.won;
   var MY = [], SESS = [], MATS = [], MINE = [], ATT = [], PAY = [], NOTI = [], CUR = null;
   var PREVIEW = false;   /* 관리자가 블로거 화면을 들여다보는 중이면 true */
+  var LOADN = 0;         /* 불러오는 사이 다른 사람으로 넘어가면 늦게 온 앞사람 자료를 버립니다 (12/29) */
 
   /* ── 갈래(블로그 / 리뷰) ──
      한 사람이 블로그도 쓰고 리뷰도 올릴 수 있습니다. 그래서 받아온 것은 통째로 두고
@@ -63,6 +64,11 @@
     }
 
     PREVIEW = true; A.ME = who; CUR = null;
+    var n = ++LOADN;
+    /* 본인 화면을 보다가 넘어오면 「보는 중」 표시가 꺼져 있습니다 — 다시 켭니다 (12/29) */
+    A.SELF_BLOG = false;
+    A.$('previewBar').classList.remove('hide');
+    A.$('meRole').textContent = A.WORDS().who + ' 화면 보는 중';
     A.$('previewName').textContent = who.name;
 
     /* ⚠️ 미리보기는 my_posts 뷰가 아니라 blog_posts 를 직접 읽습니다(남의 것을 봐야 하므로).
@@ -73,7 +79,7 @@
         + 'photo_tags,track,map_url,visit_type,tags,is_practice,deadline),'
         + 'blog_topics(title,body,subject,tags)')
       .eq('blogger_id', id).order('due_date');
-    ALL_MY = (r.data || []).map(function (x) {
+    var myRows = (r.data || []).map(function (x) {
       var o = x.blog_orders || {}; delete x.blog_orders;
       var t = x.blog_topics || {}; delete x.blog_topics;
       /* my_posts 뷰는 주문 마감을 order_deadline 으로 줍니다 — 미리보기도 같은 이름으로 (2026-11-26 · 블로그-1126-1) */
@@ -83,12 +89,16 @@
       x.topic_subject = t.subject; x.topic_tags = t.tags;
       return x;
     });
-    ALL_SESS = await A.sel('training_sessions', { order: 'held_at' });
-    ALL_MATS = await A.sel('training_materials_public', { order: 'sort' });
-    MINE = await A.sel('training_progress', { eq: { blogger_id: id } });
-    ATT = await A.sel('training_attendance', { eq: { blogger_id: id } });
-    PAY = await A.sel('blog_payouts', { eq: { blogger_id: id }, order: 'month', asc: false });
-    NOTI = await A.sel('notifications', { eq: { blogger_id: id }, order: 'created_at', asc: false });
+    var d = await Promise.all([
+      A.sel('training_sessions', { order: 'held_at' }),
+      A.sel('training_materials_public', { order: 'sort' }),
+      A.sel('training_progress', { eq: { blogger_id: id } }),
+      A.sel('training_attendance', { eq: { blogger_id: id } }),
+      A.sel('blog_payouts', { eq: { blogger_id: id }, order: 'month', asc: false }),
+      A.sel('notifications', { eq: { blogger_id: id }, order: 'created_at', asc: false })
+    ]);
+    if (n !== LOADN) return;
+    ALL_MY = myRows; ALL_SESS = d[0]; ALL_MATS = d[1]; MINE = d[2]; ATT = d[3]; PAY = d[4]; NOTI = d[5];
 
     applyTrack();
     renderInbox(); renderEdu(); renderWork(); renderPay();
@@ -111,6 +121,8 @@
           /* ⚠️ 사진 보기·받기도 잠그면 안 됩니다 — 무엇을 바꾸는 게 아니라 보는 것입니다.
              잠가 두어서 관리자가 블로거 화면에서 사진을 못 보고 ZIP 도 못 받았습니다. */
           if (el.matches && el.matches('[data-getpics],[data-zippics]')) return;
+          /* 「AI에 넣을 내용 한 번에 복사」도 읽기만 하는 것이라 관리자가 눌러 확인할 수 있게 둡니다 (12/29) */
+          if (el.id === 'btnCopyAi') return;
           /* 영상 [다시 보기] · [영상 보기]도 보는 것뿐이라 잠그지 않습니다 (11/30) */
           if (el.matches && el.matches('[data-play][data-view]')) return;
           el.disabled = true;
@@ -121,25 +133,31 @@
 
   A.loadBlogger = async function () {
     PREVIEW = false;
+    var n = ++LOADN;
     /* 🔴 반드시 내 것만 골라 읽습니다.
        검수자·관리자를 **병행하는 블로거**는 표를 통째로 읽을 권한이 있어서,
        거르지 않으면 남의 교육 이수·참석·정산·알림이 자기 것처럼 보입니다.
        (2026-09-06 실제로 그렇게 보였습니다 — 남이 이수한 영상이 「이수 완료」로 떴습니다)
        평범한 블로거는 어차피 자기 것만 보이므로 걸러도 결과가 같습니다. */
     var meId = (A.SESSION && A.SESSION.user) ? A.SESSION.user.id : null;
-    ALL_MY = await A.sel('my_posts', { order: 'due_date' });
-    ALL_SESS = await A.sel('training_sessions', { order: 'held_at' });
-    ALL_MATS = await A.sel('training_materials_public', { order: 'sort' });
-    MINE = await A.sel('training_progress',   { eq: { blogger_id: meId } });
-    ATT = await A.sel('training_attendance',  { eq: { blogger_id: meId } });
-    PAY = await A.sel('blog_payouts',   { eq: { blogger_id: meId }, order: 'month', asc: false });
-    NOTI = await A.sel('notifications',
-      { eq: { blogger_id: meId, audience: 'blogger' }, order: 'created_at', asc: false });
+    var d = await Promise.all([
+      A.sel('my_posts', { order: 'due_date' }),
+      A.sel('training_sessions', { order: 'held_at' }),
+      A.sel('training_materials_public', { order: 'sort' }),
+      A.sel('training_progress',   { eq: { blogger_id: meId } }),
+      A.sel('training_attendance',  { eq: { blogger_id: meId } }),
+      A.sel('blog_payouts',   { eq: { blogger_id: meId }, order: 'month', asc: false }),
+      A.sel('notifications',
+        { eq: { blogger_id: meId, audience: 'blogger' }, order: 'created_at', asc: false })
+    ]);
+    if (n !== LOADN) return;
+    ALL_MY = d[0]; ALL_SESS = d[1]; ALL_MATS = d[2]; MINE = d[3]; ATT = d[4]; PAY = d[5]; NOTI = d[6];
     /* 관리자가 만들어 준 임시 비밀번호를 아직 쓰고 있는지 (my_account 는 본인 것만 보입니다) */
     try {
       var acc = await A.sel('my_account');
       A.PW_TEMP = !!(acc && acc[0] && acc[0].pw_temp_at);
     } catch (e) { A.PW_TEMP = false; }
+    if (n !== LOADN) return;
     applyTrack();
     renderInbox(); renderEdu(); renderWork(); renderPay();
   };
@@ -807,6 +825,8 @@
       + (p.is_practice ? '<div class="mono" style="margin-top:3px;color:var(--info)">연습글이라 원고료가 없습니다. 교육 뒤 연습으로 올리는 글입니다</div>' : '')
       + '</div>'
       + A.stChip(p.status) + '</div>'
+      + '<div style="margin-bottom:14px"><button class="btn btn-a btn-s" id="btnCopyAi"><i class="ic i-clipboard-copy"></i> AI에 넣을 내용 한 번에 복사</button>'
+      + '<div class="mono" style="margin-top:6px">AI가 쓴 글은 초안입니다. 틀린 내용이 없는지 보고, 내 말투로 고쳐서 내 주세요.</div></div>'
       + (p.status === 'rework' || isFix(p) ? '<div class="note bad" style="margin-bottom:12px"><b>' + (isFix(p) ? '올린 글에서 고쳐야 할 것' : '고쳐야 할 것') + '</b><br>'
         + (p.reject_reasons || []).map(function (r) { return '· ' + esc(r); }).join('<br>')
         + (p.review_note ? '<br><br>' + esc(p.review_note) : '')
@@ -821,7 +841,8 @@
       + tagBlock(p)
       + adBlock(p)
       + photoBlock(p)
-      /* 🔴 블로거 주의사항 (2026-12-11 · 블로그-1211-2) — 블로거에게만 하는 말입니다. 복사 단추를 두지 않습니다.
+      /* 🔴 블로거 주의사항 (2026-12-11 · 블로그-1211-2) — 블로거에게만 하는 말입니다. 따로 복사 단추를 두지 않습니다.
+         (맨 위 [AI에 넣을 내용 한 번에 복사]에는 「글에는 옮기지 마세요」를 붙여 같이 담습니다 · 12/29)
          정보 박스(정보팩)는 공개 글에 그대로 붙으니, 섞이지 않게 바로 위에 따로 보여 줍니다. */
       + (p.blogger_note ? '<div class="note bad" style="margin:14px 0 12px"><b>이 업체 글을 쓸 때 주의할 것</b> '
         + '<span class="mono">— 블로거님께만 드리는 말입니다. 글에 넣지 마세요</span><br>'
@@ -843,11 +864,10 @@
       + fl('광고 표기', '<b style="color:var(--ink)">위의 [문구 복사]</b>를 눌러 <b style="color:var(--ink)">제목 바로 아래, 글 첫 줄</b>에 그대로 넣으세요'
         + '<br><span class="mono">맨 아래가 아닙니다. 정보팩에는 안 들어 있고, 글마다 문장이 다릅니다</span>')
       + fl('도입', '3~4줄 · 검색한 사람 상황으로 시작', true)
-      + fl('사진 1', '건물 바깥이나 간판')
       + fl('본문 1', '4~6줄 · 위에서 정해준 내용으로', true)
-      + fl('사진 2~3', '')
       + fl('본문 2', '4~6줄 · <b style="color:var(--ink)">숫자와 이름을 꼭 넣기</b> (한 반 8명 / 주 3회 90분)', true)
-      + fl('사진 4~5', '')
+      /* 🔴 아래 aiText() 의 [글쓰기 규칙]과 같은 내용입니다 — 한쪽을 고치면 다른 쪽도 고칩니다 (블로그-1229-7) */
+      + fl('사진', '받은 사진 5~8장을 글 중간중간, 내용에 맞는 곳에 넣으세요. 첫 사진은 간판이나 건물 바깥으로 해 주세요.')
       /* ⚠️ 정보팩에는 **홈페이지 주소가 이미 들어 있습니다**(학원명·주소·전화·수업시간·홈페이지).
          예전 「마무리 = 2줄 + 홈페이지 링크 1개」 안내 때문에 같은 링크가 정보 박스 바로
          아래에 또 붙었습니다. 그래서 마무리에서는 링크를 빼라고 적습니다. */
@@ -1019,6 +1039,10 @@
 
     if ($('workPick')) $('workPick').onchange = function () {
       CUR = MY.filter(function (x) { return x.id === this.value; }.bind(this))[0]; renderWork();
+    };
+    if ($('btnCopyAi')) $('btnCopyAi').onclick = function () {
+      navigator.clipboard.writeText(aiText(p)).then(function () { A.toast('AI에 넣을 내용을 복사했습니다'); },
+        function () { A.toast('복사하지 못했습니다. 다시 눌러 주세요'); });
     };
     if ($('btnCopyTag')) $('btnCopyTag').onclick = function () {
       var txt = A.tagsFor(p).map(function (x) { return '#' + x; }).join(' ');
@@ -1232,6 +1256,46 @@
       + (past ? ' · 지난 교육' : ' · 예정') + '</div>'
       + again + pick + '</div>'
       + '<div class="right">' + right + '</div></div>';
+  }
+
+  /* ── AI에 넣을 내용 한 번에 복사 (2026-12-29 · 블로그-1229-7) ──
+     값이 없는 줄은 제목까지 통째로 뺍니다. 광고 문구·태그·사진은 화면에 보이는 것과 같은 함수를 씁니다.
+     🔴 원고료 · 마감일 · 검수 메모 · 블로거 이름은 넣지 않습니다.
+     🔴 [글쓰기 규칙]은 renderWork 의 「이 순서대로 쓰시면 됩니다」와 같은 내용입니다 — 한쪽을 고치면 다른 쪽도 고칩니다.
+     업체 기본정보 칸(ref_note)이 생기면 여기에도 넣습니다. */
+  function aiText(p) {
+    var tags = p.photo_tags || {}, types = [];
+    myPhotos(p).forEach(function (x) {
+      var t = String((tags[x] || {}).t || '').trim();
+      if (t && types.indexOf(t) < 0) types.push(t);
+    });
+    function one(label, v) { v = String(v || '').trim(); return v ? '[' + label + '] ' + v : ''; }
+    function many(label, v) { v = String(v || '').trim(); return v ? '[' + label + ']\n' + v : ''; }
+    function lines(a) { return a.filter(Boolean).join('\n'); }
+    var topic = lines([String(p.topic_title || '').trim(), String(p.topic_body || '').trim()]);
+    return [
+      '아래 자료로 네이버 블로그 글의 초안을 써 주세요.',
+      lines([
+        one('업체', p.academy_name),
+        one('제목에 꼭 넣을 말', p.keyword),
+        one('이 글이 다룰 것', p.brief),
+        many('이 글의 소재', topic),
+        one('지역', p.region),
+        many('이 업체 글을 쓸 때 주의할 것 - 글에는 옮기지 마세요', p.blogger_note),
+        one('쓸 사진', types.join(', '))
+      ]),
+      '[글쓰기 규칙]\n'
+        + '- 제목은 25~35자, 제목에 꼭 넣을 말을 앞쪽에\n'
+        + '- 본문은 1,200~1,500자\n'
+        + '- 순서: 제목 → 광고 문구 → 도입 → 본문 1 → 본문 2 → 정보 박스 → 지도 → 마무리 → 태그\n'
+        + '- 사진은 5~8장. 첫 사진은 간판이나 건물 바깥으로 하고, 나머지는 내용에 맞는 곳 중간중간에 [사진: 종류]로 자리 표시\n'
+        + '- 직접 다녀온 것처럼 쓰지 않기\n'
+        + '- 위 자료에 없는 내용은 지어내지 않기\n'
+        + '- 광고 문구, 정보 박스, 태그는 아래 글자 그대로 넣기',
+      many('광고 문구 - 제목 바로 아래 첫 줄', adLineOf(p)),
+      many('정보 박스', p.info_pack),
+      many('태그', A.tagsFor(p).map(function (x) { return '#' + x; }).join(' '))
+    ].filter(Boolean).join('\n\n');
   }
 
   /* 이 글에 달 태그 — 글마다 조합이 다릅니다 (규칙은 core.js A.tagsFor) */

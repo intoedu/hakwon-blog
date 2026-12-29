@@ -515,23 +515,50 @@ window.ESC = (function () {
   };
 
   /* 누구 눈으로 볼지 고르기 — 블로거면 블로거 목록, 검수자면 블로그 스태프 목록 */
+  A.PREVIEW_BLOG = null;       /* 지금 화면에 열려 있는 블로거 — 이름을 치는 동안 목록과 화면이 달라도 이 값이 맞습니다 */
+
+  function pvBloggers() {
+    return A.PEOPLE.filter(function (p) { return p.status === 'approved'; })
+      .map(function (p) { return { id: p.id, name: p.name, sub: A.commName(p.community_id) }; });
+  }
+  function pvNorm(v) { return String(v || '').replace(/\s+/g, '').toLowerCase(); }
+  /* 이름 찾기 — 이름이 똑같은 사람이 먼저, 그다음이 일부만 맞는 사람 */
+  function pvMatch(q) {
+    var k = pvNorm(q), all = pvBloggers();
+    return {
+      same: all.filter(function (p) { return pvNorm(p.name) === k; }),
+      part: all.filter(function (p) { var n = pvNorm(p.name); return n !== k && n.indexOf(k) >= 0; })
+    };
+  }
+  function pvOptions(list) {
+    return list.map(function (p) {
+      return '<option value="' + p.id + '">' + A.esc(p.name)
+        + (p.sub ? ' · ' + A.esc(p.sub) : '') + '</option>';
+    }).join('');
+  }
+  /* 이름을 치는 동안 — 목록만 좁히고 화면은 바꾸지 않습니다 (여는 것은 엔터나 목록에서 고를 때).
+     보고 있던 사람이 이름에 안 맞으면 맨 위에 안내 한 줄을 둡니다. 안 그러면 목록 첫 사람이
+     이미 골라진 것처럼 보여, 그 사람을 눌러도 아무 일이 없습니다. */
+  function pvPaint() {
+    var pw = A.$('previewWho'), q = A.$('previewFind').value;
+    var m = pvNorm(q) ? pvMatch(q) : { same: [], part: pvBloggers() };
+    var list = m.same.concat(m.part);
+    var on = list.some(function (p) { return p.id === A.PREVIEW_BLOG; });
+    pw.innerHTML = (on ? '' : '<option value="">'
+      + (list.length ? list.length + '명 · 엔터를 누르거나 고르세요' : '그런 이름의 블로거가 없습니다') + '</option>')
+      + pvOptions(list);
+    pw.value = on ? A.PREVIEW_BLOG : '';
+    pw.dataset.filled = '';
+  }
+
   A.fillPreviewWho = function (mode) {
     var pw = A.$('previewWho'); if (!pw) return;
     var blg = mode === 'blogger';
-    var q = ((A.$('previewFind') || {}).value || '').trim();
-    var list = blg
-      ? A.PEOPLE.filter(function (p) { return p.status === 'approved'; })
-        .map(function (p) { return { id: p.id, name: p.name, sub: A.commName(p.community_id) }; })
+    if (blg && A.$('previewFind')) A.$('previewFind').value = '';
+    var list = blg ? pvBloggers()
       : A.BLOGSTAFF.map(function (s) {
         return { id: s.id, name: s.name || s.email, sub: s.blogRole };
       });
-    /* 이름으로 좁히기 — 지금 보고 있는 사람은 걸러져도 남겨 둡니다(화면과 목록이 어긋나지 않게) */
-    if (blg && q) {
-      var keep = pw.value;
-      list = list.filter(function (p) {
-        return p.id === keep || (p.name || '').toLowerCase().indexOf(q.toLowerCase()) >= 0;
-      });
-    }
 
     if (!list.length) {
       pw.innerHTML = '<option value="">' + (blg ? '승인된 블로거가 없습니다' : '검수자·관리자가 없습니다') + '</option>';
@@ -541,36 +568,55 @@ window.ESC = (function () {
       return;
     }
 
-    var cur = pw.value;                       /* 다시 채우기 전에 기억해 둡니다 */
+    /* 다시 채우기 전에 기억해 둡니다 (이름을 치다 만 상태면 칸이 비어 있을 수 있습니다) */
+    var cur = pw.value || (blg ? A.PREVIEW_BLOG : '');
     var key = mode + ':' + list.map(function (p) { return p.id; }).join(',');
     if (pw.dataset.filled !== key) {
-      pw.innerHTML = list.map(function (p) {
-        return '<option value="' + p.id + '">' + A.esc(p.name)
-          + (p.sub ? ' · ' + A.esc(p.sub) : '') + '</option>';
-      }).join('');
+      pw.innerHTML = pvOptions(list);
       pw.dataset.filled = key;
-      pw.onchange = function () { A.pickPreview(A.VIEW_AS, this.value); };
     }
+    pw.onchange = function () { if (this.value) A.pickPreview(A.VIEW_AS, this.value); };
+    function has(id) { return !!id && list.some(function (p) { return p.id === id; }); }
+
     /* 「이 사람 화면으로 가기」로 들어온 경우 그 사람을 먼저 봅니다.
        (안 그러면 첫 사람을 한 번 열고 나서 다시 여는 헛걸음이 생깁니다) */
-    if (A.PREVIEW_WANT && list.some(function (p) { return p.id === A.PREVIEW_WANT; })) {
-      var want = A.PREVIEW_WANT; A.PREVIEW_WANT = null;
-      A.pickPreview(mode, want); return;
-    }
-    A.PREVIEW_WANT = null;
+    var want = A.PREVIEW_WANT; A.PREVIEW_WANT = null;
+    if (has(want)) { A.pickPreview(mode, want); return; }
+
+    /* 관리자가 승인된 블로거이기도 하면 [블로거]를 누를 때마다 본인 화면이 먼저입니다 (2026-12-29 · 블로그-1229-7) */
+    var me = A.SESSION && A.SESSION.user ? A.SESSION.user.id : null;
+    if (blg && has(me)) { A.pickPreview(mode, me); return; }
 
     /* 아까 고른 사람이 목록에 아직 있으면 그 사람을 그대로 봅니다.
        (예전엔 무조건 첫 사람을 열어서, 고른 이름과 화면이 어긋났습니다) */
-    var keep = list.some(function (p) { return p.id === cur; });
-    A.pickPreview(mode, keep ? cur : list[0].id);
+    A.pickPreview(mode, has(cur) ? cur : list[0].id);
   };
 
-  if (A.$('previewFind')) A.$('previewFind').oninput = function () {
-    if (A.VIEW_AS === 'blogger') A.fillPreviewWho('blogger');
-  };
+  if (A.$('previewFind')) {
+    A.$('previewFind').oninput = function () { if (A.VIEW_AS === 'blogger') pvPaint(); };
+    A.$('previewFind').onkeydown = function (e) {
+      /* 한글 글자를 완성하는 엔터는 넘깁니다 (사파리는 isComposing 대신 229 로 옵니다) */
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      if (A.VIEW_AS !== 'blogger' || !pvNorm(this.value)) return;
+      e.preventDefault();
+      var m = pvMatch(this.value);
+      if (m.same.length > 1) {
+        A.toast('이름이 똑같은 블로거가 ' + m.same.length + '명입니다. 아래 목록에서 골라 주세요');
+        return;
+      }
+      var who = m.same[0] || m.part[0];
+      if (!who) { A.toast('그런 이름의 블로거가 없습니다'); return; }
+      A.pickPreview('blogger', who.id);
+    };
+  }
 
   A.pickPreview = function (mode, id) {
     var pw = A.$('previewWho');
+    /* 화면이 열리면 이름 칸을 비우고 목록을 전체로 되돌립니다 */
+    if (mode === 'blogger') {
+      A.PREVIEW_BLOG = id;
+      if (pw && A.$('previewFind') && A.$('previewFind').value) { A.$('previewFind').value = ''; pvPaint(); }
+    }
     if (pw && pw.value !== id) pw.value = id;   /* 고른 칸과 화면을 항상 맞춥니다 */
     if (mode === 'blogger') { A.loadBloggerPreview(id); return; }
 

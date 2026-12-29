@@ -14,7 +14,7 @@
      GitHub Pages 가 cache-control: max-age=600 을 주어서, 이것이 없으면 고친 뒤
      10분 동안 옛 화면이 보입니다. 🔑 js/ 나 app.css 를 고치면 이 번호도 같이 올리세요. -->
 <link rel="stylesheet" href="fonts/pretendard/pretendard.css?v=1.3.9">
-<link rel="stylesheet" href="app.css?v=261221b">
+<link rel="stylesheet" href="app.css?v=261229a">
 </head>
 <body>
 
@@ -1085,8 +1085,10 @@
           <div class="pickhead">
             <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="allPeople"> <b>지금 맡길 수 있는 블로거</b></label>
             <button class="btn btn-s" id="selPractice" type="button" title="교육은 끝났고 아직 올린 글이 없는 사람만 체크합니다">연습 필요만 체크</button>
-            <span class="cntx"><span id="cPeople">0</span>명 선택</span></div>
+            <span class="cntx"><span id="cPeople">0</span>명 선택<span class="pknames" id="pplNames"></span></span>
+            <input class="inp" id="pplFind" placeholder="이름으로 찾기" autocomplete="off"></div>
           <div class="pickbody" id="peopleList"></div>
+          <div class="empty hide" id="pplNone">그런 이름의 블로거가 없습니다</div>
         </div>
       </div>
       <div class="pickbar">
@@ -1532,10 +1534,10 @@
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/core.js?v=261221b"></script>
-<script src="js/gate.js?v=261221b"></script>
-<script src="js/admin.js?v=261221b"></script>
-<script src="js/blogger.js?v=261221b"></script>
+<script src="js/core.js?v=261229a"></script>
+<script src="js/gate.js?v=261229a"></script>
+<script src="js/admin.js?v=261229a"></script>
+<script src="js/blogger.js?v=261229a"></script>
 <script>ESC.boot();</script>
 </body>
 </html>
