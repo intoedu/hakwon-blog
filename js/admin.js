@@ -3,6 +3,7 @@
   'use strict';
   var $ = A.$, esc = A.esc, won = A.won;
 
+  var LECTURE = [], PSTATS = [];   /* 강의용 주문 · 올린 글 성과 (2027-01-01) */
   var STATS = [], PROG = [], POSTS = [], SESSIONS = [], MATS = [], ATT = [], TPROG = [];
   var KWCHG = [];     /* 검색어 변경 기록 (blog_keyword_changes) — 새것부터 */
   var REFUNDS = [], LATE = [], LATE_BY = {};   /* 환불 기록 · 주문 마감 넘긴 글 (9/15) */
@@ -67,7 +68,8 @@
   /* ═══ 데이터 ═══ */
   A.afterTrack = function () {
     if (!A.ORDERS || !A.ORDERS.length) return;
-    renderOrders(); fillSelects(); renderProgress(); renderPay && renderPay();
+    if (A.isRv() && PG_VIEW === 'stat') PG_VIEW = 'list';   /* 성과 보기는 블로그만 */
+    renderOrders(); renderLecture(); fillSelects(); renderProgress(); renderPay && renderPay();
   };
 
   var PRAC = {};   /* 블로거별 연습글 상태 (서버 bloggers_practice_state 가 내려 줍니다) */
@@ -79,6 +81,15 @@
     A.ORDERS = await A.sel('blog_orders', { order: 'created_at', asc: false });
     PROG = await A.sel('order_progress');
     POSTS = await A.sel('blog_posts', { order: 'seq' });
+    /* 🔴 강의용 주문은 여기서 한 번에 뺍니다 — 아래 모든 목록 · 숫자 · 달력에 섞이지 않습니다 (2027-01-01) */
+    LECTURE = A.ORDERS.filter(function (o) { return o.is_lecture; });
+    if (LECTURE.length) {
+      var lecId = {}; LECTURE.forEach(function (o) { lecId[o.id] = 1; });
+      A.ORDERS = A.ORDERS.filter(function (o) { return !lecId[o.id]; });
+      PROG = PROG.filter(function (p) { return !lecId[p.id]; });
+      POSTS = POSTS.filter(function (p) { return !lecId[p.order_id]; });
+    }
+    try { PSTATS = await A.rpc('stats_admin_list', {}) || []; } catch (e) { PSTATS = []; console.warn('성과', e.message); }
     KWCHG = await A.sel('blog_keyword_changes', { order: 'changed_at', asc: false });
     REFUNDS = await A.sel('blog_refunds', { order: 'created_at', asc: false });
     LATE = await A.sel('blog_late_posts');
@@ -143,7 +154,7 @@
        예전엔 한 줄로 이어 붙여 놔서, 주소 모음 하나가 터지자 그 뒤의
        리뷰 만들기·나눠주기·확인이 통째로 안 그려졌습니다(업체 칸이 텅 빈 원인). */
     [fillSelects, renderDash, renderStaffAll, renderBlogStaff,
-     renderOrders, renderAssign, renderReview, renderProgress, renderLinks, renderRules,
+     renderOrders, renderLecture, renderAssign, renderReview, renderProgress, renderLinks, renderRules,
      tgFill, tgLoad,
      function () { rvFill('rmOrder'); }, rmPaint, renderRvAssign, renderRvCheck
     ].forEach(function (fn) {
@@ -5840,6 +5851,79 @@
 
   /* 목록 / 달력 고르기 */
   var PG_VIEW = 'list';
+  /* ══ 올린 글 성과 모아 보기 (2027-01-01) ══
+     블로거가 낸 조회수 · 공감 · 댓글 · 캡처. 어떤 글이 들어오는지는 서버 stats_admin_list 가 정합니다.
+     위의 업체 · 공동체 · 찾기 칸은 걸리고 상태 칩은 안 걸립니다. */
+  function renderPgStat() {
+    var box = $('pgStat'); if (!box) return;
+    var oid = $('pgOrder').value, cm = $('pgComm').value, q = ($('pgQ').value || '').trim();
+    var who = function (id) { return A.PEOPLE.filter(function (x) { return x.id === id; })[0] || {}; };
+    var rows = PSTATS.filter(function (r) {
+      if (oid && r.order_id !== oid) return false;
+      if (!pgCommOk(r, cm)) return false;
+      return !q || (r.keyword || '').indexOf(q) >= 0 || (who(r.blogger_id).name || '').indexOf(q) >= 0;
+    });
+    if (!rows.length) {
+      box.innerHTML = A.empty(PSTATS.length ? '고른 조건에 맞는 글이 없습니다.'
+        : '아직 성과를 받는 주문이 없습니다. 2027년 1월 1일 뒤에 마감하는 주문부터, 마감 2주 뒤에 열립니다.');
+      return;
+    }
+    var by = {}, keys = [];
+    rows.forEach(function (r) { if (!by[r.order_id]) { by[r.order_id] = []; keys.push(r.order_id); } by[r.order_id].push(r); });
+    box.innerHTML = keys.map(function (k) {
+      var g = by[k], got = g.filter(function (r) { return r.submitted_at; });
+      var sum = function (f) { return won(got.reduce(function (a, r) { return a + r[f]; }, 0)); };
+      var o = A.ORDERS.filter(function (x) { return x.id === k; })[0];
+      var ppl = {}, left = {};
+      g.forEach(function (r) { ppl[r.blogger_id] = 1; if (!r.submitted_at) left[r.blogger_id] = 1; });
+      var names = Object.keys(left).map(function (id) { return who(id).name || '-'; }).sort();
+      return '<div class="card" style="margin-bottom:14px"><b style="font-size:15px">' + esc(o ? orderLabel(o) : g[0].academy_name) + '</b>'
+        + ' <span class="mono">주문 마감 ' + esc(g[0].deadline) + '</span>'
+        + '<div style="margin:8px 0">낸 글 <b>' + got.length + '</b> / ' + g.length + '편 · 조회수 <b>' + sum('views')
+        + '</b> · 공감 <b>' + sum('likes') + '</b> · 댓글 <b>' + sum('comments') + '</b></div>'
+        + (names.length ? '<div class="mono" style="margin-bottom:10px">아직 덜 낸 사람 ' + names.length + '명 / ' + Object.keys(ppl).length + '명 : '
+          + esc(names.join(', ')) + '</div>' : '<div class="mono" style="margin-bottom:10px">모두 냈습니다</div>')
+        + '<div class="tblbox tblscroll"><table><thead><tr><th>번호</th><th>블로거</th><th>검색어</th><th>조회수</th><th>공감</th><th>댓글</th><th>캡처</th><th>낸 때</th></tr></thead><tbody>'
+        + g.map(function (r) {
+          var s = !!r.submitted_at, n = function (f) { return '<td class="num">' + (s ? won(r[f]) : '—') + '</td>'; };
+          return '<tr><td class="num">' + esc(String(r.seq || '')) + '</td><td>' + esc(who(r.blogger_id).name || '-') + '</td><td>'
+            + (r.published_url ? '<a href="' + esc(r.published_url) + '" target="_blank" rel="noopener">' + esc(r.keyword || '') + ' ↗</a>' : esc(r.keyword || '')) + '</td>'
+            + n('views') + n('likes') + n('comments')
+            + '<td>' + (s ? '<button class="btn btn-s" data-pgshots="' + r.post_id + '">' + r.shots.length + '장</button>' : '—') + '</td>'
+            + '<td class="mono">' + (s ? A.fdt(r.submitted_at) + (r.updated_at ? '<br>' + A.fdt(r.updated_at) + ' 고침' : '')
+              : r.due_on < A.today() ? '기한 지남' : esc(r.due_on) + '까지') + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }).join('');
+  }
+
+  /* ══ 강의용 주문 (2027-01-01) ══ 교육에서 보여 주는 가짜 주문. 목록 · 통계 · 정산 어디에도 안 섞이고 여기에만 나옵니다 */
+  function renderLecture() {
+    var box = $('lecBox'); if (!box) return;
+    if (!LECTURE.length || !A.IS_OWNER || (A.TRACK || 'blog') === 'review') { box.innerHTML = ''; return; }
+    var o = LECTURE[0], day = new Date(Date.parse(o.deadline + 'T00:00:00Z') + 15 * 86400000).toISOString().slice(0, 10);
+    box.innerHTML = '<div class="card" style="margin-top:22px;border-style:dashed"><b>강의용 주문</b> <span class="chip c-info">교육에서 보여 주는 가짜 주문</span>'
+      + '<p class="mono" style="margin:8px 0">' + esc(o.academy_name) + ' · ' + o.total_qty + '편 · 글을 맡은 계정의 블로거 화면 「올린 글 성과 내기」에만 보입니다. '
+      + '알림톡 · 정산 · 통계 · 고객 화면에는 나가지 않습니다.</p>'
+      + '<div class="row"><label class="mono" for="lecDay">강의 날</label><input class="inp" type="date" id="lecDay" style="width:auto" value="' + esc(day) + '">'
+      + '<button class="btn btn-s" id="lecReset">이 날짜로 맞추고 낸 숫자 비우기</button>'
+      + '<button class="btn btn-s" id="lecDel" style="color:var(--bad)"><i class="ic i-trash-2"></i> 강의용 주문 지우기</button></div></div>';
+    var run = async function (btn, fn, args, msg) {
+      btn.disabled = true;
+      try {
+        var paths = await A.rpc(fn, args) || [], bad = false;
+        if (paths.length) { var rm = await A.sb.storage.from('request-photos').remove(paths); bad = !!rm.error; }
+        A.toast(bad ? msg + '. 캡처 파일은 못 지웠습니다' : msg); await A.loadAdmin();
+      } catch (e) { A.toast('실패: ' + e.message); btn.disabled = false; }
+    };
+    $('lecReset').onclick = function () {
+      var d = $('lecDay').value; if (!d) { A.toast('강의 날짜를 골라 주세요'); return; }
+      if (confirm('강의 날을 ' + d + ' 로 맞추고, 강의용 주문에 낸 숫자와 캡처를 비울까요?')) run(this, 'lecture_order_reset', { p_day: d }, '강의 날짜에 맞췄습니다');
+    };
+    $('lecDel').onclick = function () {
+      if (confirm('강의용 주문과 글, 낸 숫자와 캡처를 모두 지울까요?\n되돌릴 수 없습니다.')) run(this, 'lecture_order_delete', {}, '강의용 주문을 지웠습니다');
+    };
+  }
+
   function pgViewPaint() {
     document.querySelectorAll('[data-pgview]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.pgview === PG_VIEW);
@@ -5848,10 +5932,12 @@
     if (l) l.classList.toggle('hide', PG_VIEW !== 'list');
     if (c) c.classList.toggle('hide', PG_VIEW !== 'cal');
     if (g) g.classList.toggle('hide', PG_VIEW !== 'log');
+    if ($('pgStat')) { $('pgStat').classList.toggle('hide', PG_VIEW !== 'stat'); if (PG_VIEW === 'stat') renderPgStat(); }
     if ($('pgSort')) $('pgSort').classList.toggle('hide', PG_VIEW !== 'list');
     var hint = $('pgViewHint');
     if (hint) hint.textContent = PG_VIEW === 'cal' ? PG_CALSUM
-      : PG_VIEW === 'log' ? '업체 · 공동체 · 검색은 걸리고, 위 상태 칩은 이 보기에 안 걸립니다' : '';
+      : PG_VIEW === 'log' ? '업체 · 공동체 · 검색은 걸리고, 위 상태 칩은 이 보기에 안 걸립니다'
+      : PG_VIEW === 'stat' ? '주문 마감 2주 뒤부터 블로거가 냅니다 · 위 상태 칩은 이 보기에 안 걸립니다' : '';
   }
   $('pgOrder').onchange = renderProgress;
   $('pgStatus').addEventListener('change', renderProgress);
@@ -6719,12 +6805,13 @@
     info_changed: '업체 내용 바뀜', keyword_changed: '검색어 바뀜',
     taken_back: '글 회수됨', taken_back_admin: '관리자가 회수함',
     review_late: '우리가 늦은 검수', pub_late: '올릴 날 지남',
-    deadline_passed: '주문 마감 지남', late_refund: '마감 넘김 환불', deadline_soon: '주문 마감 임박'
+    deadline_passed: '주문 마감 지남', late_refund: '마감 넘김 환불', deadline_soon: '주문 마감 임박',
+    stats_request: '올린 글 성과 요청'
   };
   var KIND_OF = {
     blogger: ['assigned', 'due1', 'overdue', 'rework', 'approved_post', 'payout',
       'approved', 'rejected', 'edu_wait', 'edu_ok', 'edu_no', 'info_changed',
-      'keyword_changed', 'taken_back', 'pub_late', 'custom'],
+      'keyword_changed', 'taken_back', 'pub_late', 'stats_request', 'custom'],
     staff: ['submitted', 'edu_summary', 'overdue_admin', 'unpaid_order', 'unassigned',
       'academy_note', 'photos_added', 'taken_back_admin', 'review_late', 'custom'],
     academy: ['order_paid', 'first_post', 'half', 'order_done']
@@ -7049,6 +7136,7 @@
     edu_no: ['자료제목', '메모'],
     payout: ['이름', '정산월', '편수', '금액', '공동체명'],
     deadline_passed: ['이름', '주문마감일', '학원명', '검색어'],
+    stats_request: ['이름', '학원명', '편수', '기한'],
     guardian_consent: ['이름', '나이', '공동체명', '동의키'],
     order_paid: ['학원명', '편수', '마감', '주소키'],
     first_post: ['학원명', '검색어', '순위', '주소키'],
@@ -7490,6 +7578,10 @@
       A.refreshReview && A.refreshReview(); rvBack(); return;
     }
 
+    if ((t = e.target.closest('[data-pgshots]'))) {
+      var ps = PSTATS.filter(function (x) { return x.post_id === t.dataset.pgshots; })[0];
+      if (ps) A.showShots(ps.shots); return;
+    }
     /* ── 목록 / 달력 ── */
     if ((t = e.target.closest('[data-pgview]'))) {
       PG_VIEW = t.dataset.pgview; pgViewPaint(); return;

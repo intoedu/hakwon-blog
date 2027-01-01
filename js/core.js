@@ -1256,6 +1256,16 @@ window.ESC = (function () {
      list = [{ url, when(보조 글자), rot(꼬리표로 돌린 각도) }] */
   var PV = { i: 0, el: null, pushed: false, list: [], built: null };
   function pvEl(id) { return document.getElementById(id); }
+  /* 낸 캡처 넘겨 보기 — 블로거 · 관리자 공용 (2027-01-01) */
+  A.showShots = async function (paths) {
+    if (!paths || !paths.length) return;
+    var r = await A.sb.storage.from('request-photos').createSignedUrls(paths, 3600);
+    if (r.error) { A.toast('실패: ' + r.error.message); return; }
+    var list = (r.data || []).filter(function (x) { return x.signedUrl; })
+      .map(function (x) { return { url: x.signedUrl, when: '성과 캡처', rot: 0 }; });
+    if (!list.length) { A.toast('캡처를 불러오지 못했습니다'); return; }
+    A.photoViewer(list, 0);
+  };
   A.photoViewer = function (list, start) {
     if (!list || !list.length) return;
     PV.list = list;

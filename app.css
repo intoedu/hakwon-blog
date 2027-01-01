@@ -836,3 +836,16 @@ tr.seen td:first-child{box-shadow:inset 4px 0 0 var(--amber)}
     flex:none;border:2px solid transparent}
 .pv-strip img.on{opacity:1;border-color:#fff}
 @media (max-width:700px){ .pv-nav{display:none} .pv-strip img{width:44px;height:44px} }
+
+/* 올린 글 성과 내기 (2027-01-01) */
+.stbox{margin-bottom:14px}
+.sth{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.sth .chip{flex:none}
+.stcard{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+.stcard.done{background:var(--surface-2)}
+.stnums{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.stn span{display:block;font-size:12.5px;font-weight:700;margin-bottom:5px}
+.stgot{margin:10px 0;font-size:14px}
+.stgot .mono{display:block;margin-top:3px}
+.stold{margin-bottom:14px}
+.stold>summary{cursor:pointer;font-size:13.5px;font-weight:700;padding:6px 0}

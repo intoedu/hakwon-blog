@@ -17,7 +17,8 @@
     return (list || []).filter(function (x) { return (x.track || 'blog') === t; });
   }
   function applyTrack() {
-    MY = ofTrack(ALL_MY); SESS = ofTrack(ALL_SESS); MATS = ofTrack(ALL_MATS);
+    /* 강의용 주문의 글은 성과 칸에만 나옵니다 — 끝낸 글 · 정산 숫자에 섞지 않습니다 (2027-01-01) */
+    MY = ofTrack(ALL_MY).filter(function (p) { return !p.is_lecture; }); SESS = ofTrack(ALL_SESS); MATS = ofTrack(ALL_MATS);
     CUR = null;                       /* 갈래가 바뀌면 보고 있던 글은 다른 갈래 것입니다 */
   }
   /* 갈래를 바꾸면 core.js 가 불러 줍니다 */
@@ -76,7 +77,7 @@
        안 그러면 관리자 눈에는 「이 글에서 다룰 이야기」가 통째로 빠져 보입니다. */
     var r = await A.sb.from('blog_posts')
       .select('*, blog_orders(academy_name,region,info_pack,blogger_note,academy_url,photo_paths,photo_note,'
-        + 'photo_tags,track,map_url,visit_type,tags,is_practice,deadline),'
+        + 'photo_tags,track,map_url,visit_type,tags,is_practice,is_lecture,deadline),'
         + 'blog_topics(title,body,subject,tags)')
       .eq('blogger_id', id).order('due_date');
     var myRows = (r.data || []).map(function (x) {
@@ -95,10 +96,12 @@
       A.sel('training_progress', { eq: { blogger_id: id } }),
       A.sel('training_attendance', { eq: { blogger_id: id } }),
       A.sel('blog_payouts', { eq: { blogger_id: id }, order: 'month', asc: false }),
-      A.sel('notifications', { eq: { blogger_id: id }, order: 'created_at', asc: false })
+      A.sel('notifications', { eq: { blogger_id: id }, order: 'created_at', asc: false }),
+      loadStats(id)
     ]);
     if (n !== LOADN) return;
     ALL_MY = myRows; ALL_SESS = d[0]; ALL_MATS = d[1]; MINE = d[2]; ATT = d[3]; PAY = d[4]; NOTI = d[5];
+    STROWS = d[6]; STDRAFT = {}; STEDIT = {};
 
     applyTrack();
     renderInbox(); renderEdu(); renderWork(); renderPay();
@@ -123,6 +126,7 @@
           if (el.matches && el.matches('[data-getpics],[data-zippics]')) return;
           /* 「AI에 넣을 내용 한 번에 복사」도 읽기만 하는 것이라 관리자가 눌러 확인할 수 있게 둡니다 (12/29) */
           if (el.id === 'btnCopyAi') return;
+          if (el.matches && el.matches('[data-stshots]')) return;   /* 낸 캡처 보기 */
           /* 영상 [다시 보기] · [영상 보기]도 보는 것뿐이라 잠그지 않습니다 (11/30) */
           if (el.matches && el.matches('[data-play][data-view]')) return;
           el.disabled = true;
@@ -148,10 +152,12 @@
       A.sel('training_attendance',  { eq: { blogger_id: meId } }),
       A.sel('blog_payouts',   { eq: { blogger_id: meId }, order: 'month', asc: false }),
       A.sel('notifications',
-        { eq: { blogger_id: meId, audience: 'blogger' }, order: 'created_at', asc: false })
+        { eq: { blogger_id: meId, audience: 'blogger' }, order: 'created_at', asc: false }),
+      loadStats(meId)
     ]);
     if (n !== LOADN) return;
     ALL_MY = d[0]; ALL_SESS = d[1]; ALL_MATS = d[2]; MINE = d[3]; ATT = d[4]; PAY = d[5]; NOTI = d[6];
+    STROWS = d[7]; STDRAFT = {}; STEDIT = {};
     /* 관리자가 만들어 준 임시 비밀번호를 아직 쓰고 있는지 (my_account 는 본인 것만 보입니다) */
     try {
       var acc = await A.sel('my_account');
@@ -216,6 +222,126 @@
     };
   }
 
+  /* ══ 올린 글 성과 내기 (2027-01-01 · 나-0101-4 · 블로그-1221-2) ══
+     주문 마감 2주 뒤부터, 그 주문에서 내가 올린 글마다 조회수 · 공감 · 댓글 수와 화면 캡처를 냅니다.
+     🔴 어떤 글이 열리는지는 서버(blog_stats_rows)만 정합니다 — 여기서 날짜를 다시 세지 마세요.
+     기한이 지나도 낼 수 있고, 낸 뒤에도 고칠 수 있습니다(고친 때가 남습니다). 원고료와는 상관없습니다. */
+  var STROWS = [], STDRAFT = {}, STEDIT = {};
+  async function loadStats(id) {
+    try { return await A.rpc('blogger_stats_list', { p_blogger: id }) || []; }
+    catch (e) { console.warn('성과', e.message); return []; }
+  }
+  function stOf(id) { return STROWS.filter(function (r) { return r.post_id === id; })[0]; }
+  function stDraft(r) {
+    return STDRAFT[r.post_id] || (STDRAFT[r.post_id] = {
+      v: r.submitted_at ? r.views : '', l: r.submitted_at ? r.likes : '', c: r.submitted_at ? r.comments : '', f: [] });
+  }
+  function stForm(r) {
+    var d = stDraft(r), id = r.post_id;
+    var n = function (k, label) {
+      return '<label class="stn"><span>' + label + '</span><input class="inp" type="number" inputmode="numeric" min="0" step="1"'
+        + ' data-stin="' + k + '" data-id="' + id + '" value="' + esc(String(d[k])) + '" placeholder="0"></label>';
+    };
+    return '<div class="stnums">' + n('v', '조회수') + n('l', '공감') + n('c', '댓글') + '</div>'
+      + '<div class="row" style="margin-top:10px">'
+      + '<label class="btn btn-s" style="cursor:pointer"><i class="ic i-image"></i> 화면 캡처 고르기'
+      + '<input type="file" accept="image/*" multiple data-stfile="' + id + '" style="display:none"></label>'
+      + '<span class="mono" data-stfn="' + id + '">' + stFileText(r) + '</span></div>'
+      + '<div class="row" style="margin-top:12px"><button class="btn btn-a btn-s" data-stsend="' + id + '">'
+      + (r.submitted_at ? '고친 내용 내기' : '이 글 성과 내기') + '</button>'
+      + (r.submitted_at ? '<button class="btn btn-s" data-stcancel="' + id + '">그만두기</button>' : '') + '</div>';
+  }
+  function stFileText(r) {
+    var n = stDraft(r).f.length;
+    return n ? n + '장 골랐습니다'
+      : r.submitted_at ? '새로 고르지 않으면 전에 낸 캡처 ' + (r.shots || []).length + '장을 그대로 씁니다'
+      : '세 숫자가 보이게 1장에서 5장까지';
+  }
+  function stCard(r) {
+    var done = !!r.submitted_at;
+    return '<div class="stcard' + (done ? ' done' : '') + '"><div class="sth"><div><b>' + esc(r.keyword || '') + '</b>'
+      + (r.published_url ? ' <a class="link" href="' + esc(r.published_url) + '" target="_blank" rel="noopener">올린 글 보기 ↗</a>' : '') + '</div>'
+      + (done ? '<span class="chip c-ok">냈습니다</span>' : '<span class="chip c-wait">아직</span>') + '</div>'
+      + (done && !STEDIT[r.post_id]
+        ? '<div class="stgot">조회수 <b>' + won(r.views) + '</b> · 공감 <b>' + won(r.likes) + '</b> · 댓글 <b>' + won(r.comments) + '</b>'
+          + '<span class="mono">' + A.fdt(r.submitted_at) + ' 냄' + (r.updated_at ? ' · ' + A.fdt(r.updated_at) + ' 고침' : '') + '</span></div>'
+          + '<div class="row"><button class="btn btn-s" data-stshots="' + r.post_id + '">캡처 ' + (r.shots || []).length + '장 보기</button>'
+          + '<button class="btn btn-s" data-stedit="' + r.post_id + '">고치기</button></div>'
+        : stForm(r)) + '</div>';
+  }
+  function renderStats() {
+    var box = $('bStatAsk'); if (!box) return;
+    if (A.isRv() || !STROWS.length) { box.innerHTML = ''; return; }
+    var by = {}, keys = [], today = A.today();
+    STROWS.forEach(function (r) { if (!by[r.order_id]) { by[r.order_id] = []; keys.push(r.order_id); } by[r.order_id].push(r); });
+    var html = { now: '', old: '' };
+    keys.forEach(function (k) {
+      var g = by[k], left = g.filter(function (r) { return !r.submitted_at; }).length, due = g[0].due_on;
+      var open = left || g.some(function (r) { return STEDIT[r.post_id]; });
+      var h = '<div class="card stbox"><div class="sth"><div><b style="font-size:15px">' + esc(g[0].academy_name) + '</b>'
+        + '<div class="mono">올린 글 ' + g.length + '편 · 낸 글 ' + (g.length - left) + '편</div></div>'
+        + (left ? (due < today ? '<span class="chip c-wait">기한 지남 · 지금도 낼 수 있습니다</span>'
+                               : '<span class="chip c-info">' + esc(due) + '까지</span>')
+                : '<span class="chip c-ok">모두 냈습니다</span>') + '</div>'
+        + g.map(stCard).join('') + '</div>';
+      html[open ? 'now' : 'old'] += h;
+    });
+    box.innerHTML = '<div class="sec">올린 글 성과 내기</div>'
+      + (html.now ? '<div class="note" style="margin-bottom:12px">글마다 <b>조회수 · 공감 · 댓글 수</b>를 적고, 그 숫자가 보이는 <b>화면 캡처</b>를 올려 주세요.<br>'
+        + '댓글은 화면에 보이는 숫자 그대로 적어 주세요. 내가 단 답글도 포함입니다.<br>'
+        + '<span class="mono">기한이 지나도 낼 수 있고, 원고료와는 상관이 없습니다.</span></div>' + html.now : '')
+      + (html.old ? '<details class="stold"><summary>다 낸 주문 보기</summary>' + html.old + '</details>' : '');
+    lockPreview();
+  }
+  document.addEventListener('input', function (e) {
+    var t = e.target.closest && e.target.closest('[data-stin]'); if (!t) return;
+    var r = stOf(t.dataset.id); if (r) stDraft(r)[t.dataset.stin] = t.value;
+  });
+  document.addEventListener('change', function (e) {
+    var t = e.target.closest && e.target.closest('[data-stfile]'); if (!t) return;
+    var r = stOf(t.dataset.stfile); if (!r) return;
+    var f = [].slice.call(t.files || []);
+    if (f.length > 5) { A.toast('캡처는 5장까지 올릴 수 있습니다'); f = f.slice(0, 5); }
+    if (f.some(function (x) { return x.size > 10 * 1024 * 1024; })) { A.toast('한 장이 10MB를 넘습니다. 다른 캡처를 골라 주세요'); f = []; }
+    stDraft(r).f = f;
+    var s = document.querySelector('[data-stfn="' + r.post_id + '"]'); if (s) s.textContent = stFileText(r);
+  });
+  async function stSend(r, btn) {
+    var d = stDraft(r), nums = [d.v, d.l, d.c].map(function (x) { return String(x).trim(); });
+    if (nums.some(function (x) { return !/^\d{1,9}$/.test(x); })) { A.toast('조회수 · 공감 · 댓글 수를 숫자로 모두 적어 주세요. 없으면 0입니다'); return; }
+    if (!d.f.length && !r.submitted_at) { A.toast('화면 캡처를 1장 이상 골라 주세요'); return; }
+    btn.disabled = true; btn.textContent = '내는 중…';
+    try {
+      var paths = d.f.length ? [] : r.shots;
+      for (var i = 0; i < d.f.length; i++) {
+        var f = d.f[i], ext = ((f.name.split('.').pop() || '').toLowerCase().match(/^(png|jpe?g|webp|heic|heif|gif)$/) || ['jpg'])[0];
+        /* 덮어쓰기 권한이 없어 이름을 늘 새로 짓습니다 */
+        var path = 'proof/' + A.SESSION.user.id + '/stat-' + r.post_id + '-' + Date.now() + '-' + i + '.' + ext;
+        var up = await A.sb.storage.from('request-photos').upload(path, f);
+        if (up.error) throw new Error(up.error.message);
+        paths.push(path);
+      }
+      await A.rpc('stats_submit', { p_post: r.post_id, p_views: +nums[0], p_likes: +nums[1], p_comments: +nums[2], p_shots: paths });
+      delete STDRAFT[r.post_id]; delete STEDIT[r.post_id];
+      A.toast('성과를 냈습니다. 고맙습니다');
+      var me = A.SESSION.user.id, rows = await loadStats(me);
+      if (!PREVIEW && A.ME && A.ME.id === me) { STROWS = rows; renderStats(); }
+    } catch (err) {
+      A.toast('실패: ' + err.message);
+      btn.disabled = false; btn.textContent = r.submitted_at ? '고친 내용 내기' : '이 글 성과 내기';
+    }
+  }
+  document.addEventListener('click', async function (e) {
+    var t = e.target.closest && e.target.closest('[data-stsend],[data-stedit],[data-stcancel],[data-stshots]'); if (!t) return;
+    var r = stOf(t.dataset.stsend || t.dataset.stedit || t.dataset.stcancel || t.dataset.stshots); if (!r) return;
+    if (t.dataset.stshots) { A.showShots(r.shots); return; }
+    if (PREVIEW) return;
+    if (t.dataset.stsend) { stSend(r, t); return; }
+    delete STDRAFT[r.post_id];
+    if (t.dataset.stedit) STEDIT[r.post_id] = 1; else delete STEDIT[r.post_id];
+    renderStats();
+  });
+
   /* 이수는 「요약을 내고 → 관리자가 통과시킨 것」만 인정합니다.
      내기만 한 것(waiting)은 아직 이수가 아닙니다. */
   function progOf(id) {
@@ -273,6 +399,7 @@
     renderNoti();
     renderWants();
     renderTrackSw();
+    renderStats();
     $('bhWho').textContent = A.ME.name + ' 님, 반갑습니다.';
     $('bStats').innerHTML =
       s(todo.length, '지금 할 일') + s(monthDone.length, '이번 달 끝낸 ' + W.what)
