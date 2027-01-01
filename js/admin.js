@@ -5902,7 +5902,7 @@
     if (!LECTURE.length || !A.IS_OWNER || (A.TRACK || 'blog') === 'review') { box.innerHTML = ''; return; }
     var o = LECTURE[0], day = new Date(Date.parse(o.deadline + 'T00:00:00Z') + 15 * 86400000).toISOString().slice(0, 10);
     box.innerHTML = '<div class="card" style="margin-top:22px;border-style:dashed"><b>강의용 주문</b> <span class="chip c-info">교육에서 보여 주는 가짜 주문</span>'
-      + '<p class="mono" style="margin:8px 0">' + esc(o.academy_name) + ' · ' + o.total_qty + '편 · 글을 맡은 계정의 블로거 화면 「올린 글 성과 내기」에만 보입니다. '
+      + '<p class="mono" style="margin:8px 0">' + esc(o.academy_name) + ' · ' + o.total_qty + '편 · 글을 맡은 계정의 블로거 화면 「할 일」과 「글 쓰기」 4단계(성과 내기)에만 보입니다. '
       + '알림톡 · 정산 · 통계 · 고객 화면에는 나가지 않습니다.</p>'
       + '<div class="row"><label class="mono" for="lecDay">강의 날</label><input class="inp" type="date" id="lecDay" style="width:auto" value="' + esc(day) + '">'
       + '<button class="btn btn-s" id="lecReset">이 날짜로 맞추고 낸 숫자 비우기</button>'

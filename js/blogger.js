@@ -17,7 +17,7 @@
     return (list || []).filter(function (x) { return (x.track || 'blog') === t; });
   }
   function applyTrack() {
-    /* 강의용 주문의 글은 성과 칸에만 나옵니다 — 끝낸 글 · 정산 숫자에 섞지 않습니다 (2027-01-01) */
+    /* 강의용 주문의 글은 성과 낼 때만 나옵니다 — 끝낸 글 · 정산 숫자에 섞지 않습니다 (2027-01-01) */
     MY = ofTrack(ALL_MY).filter(function (p) { return !p.is_lecture; }); SESS = ofTrack(ALL_SESS); MATS = ofTrack(ALL_MATS);
     CUR = null;                       /* 갈래가 바뀌면 보고 있던 글은 다른 갈래 것입니다 */
   }
@@ -45,6 +45,21 @@
      ⚠️ 예전엔 submitted 가 빠져 있어서 **원고를 내는 순간 글이 화면에서 사라졌습니다.**
      검수 중인지 통과됐는지 볼 데가 없어져 「주소 넣는 곳을 못 찾겠다」가 됩니다. */
   var WORKST = ['assigned', 'writing', 'rework', 'submitted', 'approved', 'published'];
+
+  /* 글 쓰기 화면에서 열 수 있는 글 — 성과를 내는 글은 정산까지 끝났어도(강의용 주문의 글도) 열립니다 (2027-01-02) */
+  function findPost(id) { return ofTrack(ALL_MY).filter(function (x) { return x.id === id; })[0]; }
+  function statWait(r) { return !r.submitted_at; }
+  function workList() {
+    var l = MY.filter(function (x) { return WORKST.indexOf(x.status) >= 0; });
+    var cur = CUR && stOf(CUR.id);
+    STROWS.forEach(function (r) {
+      /* 아직 안 낸 글 + 지금 보고 있는 업체의 글 (다 낸 지난 주문까지 쌓이면 고르기가 길어집니다) */
+      if (!statWait(r) && !(cur && cur.order_id === r.order_id)) return;
+      var x = findPost(r.post_id);
+      if (x && l.indexOf(x) < 0) l.push(x);
+    });
+    return l;
+  }
 
   /* 관리자가 「블로거」로 전환했을 때 — 그 사람 눈으로 보이는 화면을 그대로 그립니다.
      보기만 되고 버튼은 잠급니다. (서버도 남의 글은 못 건드리게 막혀 있습니다) */
@@ -196,25 +211,24 @@
     };
   }
 
-  /* 안 읽은 알림 — 작업함 맨 위에 뜹니다 */
+  /* 안 읽은 알림 — 「할 일」 아래에 제목만 3건. 누르면 내용이 펼쳐집니다 (2027-01-02 — 예전엔 본문까지 8건이 떠서 할 일이 밀려났습니다) */
+  var NOTIN = 3;
   function renderNoti() {
     var box = $('bNoti'); if (!box) return;
     var unread = NOTI.filter(function (n) { return !n.read_at; });
     if (!unread.length) { box.innerHTML = ''; return; }
+    var left = unread.length - NOTIN;
     box.innerHTML = '<div class="sec">새 소식 <small>' + unread.length + '건</small>'
-      + '<button class="link" style="float:right" id="bNotiRead">모두 읽음</button></div>'
-      + unread.slice(0, 8).map(function (n) {
-        return '<div class="card" style="margin-bottom:8px">'
-          + '<b style="font-size:14px">' + esc(n.title) + '</b>'
-          + '<span class="mono" style="margin-left:8px">' + A.fdt(n.created_at) + '</span>'
-          + '<pre style="white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.65;'
-          + 'margin:8px 0 0;color:var(--ink-2)">' + esc(n.body) + '</pre>'
-          + (n.link ? '<div style="margin-top:9px"><button class="btn btn-s" data-go="'
-            + esc(n.link) + '">바로 가기 →</button></div>' : '')
-          + '</div>';
-      }).join('')
-      + (unread.length > 8 ? '<div class="mono">앞의 8건만 보여드립니다.</div>' : '');
+      + '<button class="link" style="float:right" id="bNotiRead">모두 읽음</button></div><div class="notis">'
+      + unread.slice(0, NOTIN).map(function (n) {
+        return '<details><summary><b>' + esc(n.title) + '</b><span class="mono">' + A.fdt(n.created_at) + '</span></summary>'
+          + '<pre>' + esc(n.body) + '</pre>'
+          + (n.link ? '<button class="btn btn-s" data-go="' + esc(n.link) + '">바로 가기 →</button>' : '')
+          + '</details>';
+      }).join('') + '</div>'
+      + (left > 0 ? '<button class="btn btn-s" id="bNotiMore" style="margin-top:8px">더 보기 (' + left + '건)</button>' : '');
 
+    if ($('bNotiMore')) $('bNotiMore').onclick = function () { NOTIN += 10; renderNoti(); lockPreview(); };
     $('bNotiRead').onclick = async function () {
       this.disabled = true;
       try { await A.rpc('notify_read'); NOTI.forEach(function (n) { n.read_at = 'x'; }); renderNoti(); }
@@ -225,7 +239,8 @@
   /* ══ 올린 글 성과 내기 (2027-01-01 · 나-0101-4 · 블로그-1221-2) ══
      주문 마감 2주 뒤부터, 그 주문에서 내가 올린 글마다 조회수 · 공감 · 댓글 수와 화면 캡처를 냅니다.
      🔴 어떤 글이 열리는지는 서버(blog_stats_rows)만 정합니다 — 여기서 날짜를 다시 세지 마세요.
-     기한이 지나도 낼 수 있고, 낸 뒤에도 고칠 수 있습니다(고친 때가 남습니다). 원고료와는 상관없습니다. */
+     기한이 지나도 낼 수 있고, 낸 뒤에도 고칠 수 있습니다(고친 때가 남습니다). 원고료와는 상관없습니다.
+     ⭐ 2027-01-02 — 내는 곳은 「2 글 쓰기」의 4단계입니다. 내 작업함 「할 일」에는 업체마다 한 줄만 뜹니다. */
   var STROWS = [], STDRAFT = {}, STEDIT = {};
   async function loadStats(id) {
     try { return await A.rpc('blogger_stats_list', { p_blogger: id }) || []; }
@@ -257,42 +272,62 @@
       : r.submitted_at ? '새로 고르지 않으면 전에 낸 캡처 ' + (r.shots || []).length + '장을 그대로 씁니다'
       : '세 숫자가 보이게 1장에서 5장까지';
   }
-  function stCard(r) {
-    var done = !!r.submitted_at;
-    return '<div class="stcard' + (done ? ' done' : '') + '"><div class="sth"><div><b>' + esc(r.keyword || '') + '</b>'
-      + (r.published_url ? ' <a class="link" href="' + esc(r.published_url) + '" target="_blank" rel="noopener">올린 글 보기 ↗</a>' : '') + '</div>'
-      + (done ? '<span class="chip c-ok">냈습니다</span>' : '<span class="chip c-wait">아직</span>') + '</div>'
+  function stGroups() {
+    var by = {}, keys = [];
+    STROWS.forEach(function (r) { if (!by[r.order_id]) { by[r.order_id] = []; keys.push(r.order_id); } by[r.order_id].push(r); });
+    return keys.map(function (k) { return by[k]; });
+  }
+  /* 내 작업함 「할 일」 — 업체마다 한 줄 */
+  function stTodo() {
+    var today = A.today();
+    return stGroups().filter(function (g) { return g.some(statWait); }).map(function (g) {
+      var wait = g.filter(statWait), due = g[0].due_on, over = due < today;
+      return '<div class="job"><div><h4>' + esc(g[0].academy_name) + '</h4>'
+        + '<div class="meta">성과 낼 글 <b>' + wait.length + '편</b>' + (wait.length < g.length ? ' · 낸 글 ' + (g.length - wait.length) + '편' : '')
+        + ' · 조회수 · 공감 · 댓글 수와 화면 캡처</div></div><div class="right">'
+        + '<span class="dday calm">' + (over ? '기한 지남 · 지금도 낼 수 있습니다' : esc(due) + '까지') + '</span>'
+        + '<button class="btn btn-a btn-s" data-open="' + wait[0].post_id + '" data-step4="1">성과 내러 가기</button></div></div>';
+    });
+  }
+  function stOld() {
+    var g = stGroups().filter(function (x) { return !x.some(statWait); });
+    return g.length ? '<details class="stold"><summary>성과를 다 낸 업체 ' + g.length + '곳</summary>' + g.map(function (x) {
+      return '<div class="job"><div><h4>' + esc(x[0].academy_name) + '</h4><div class="meta">낸 글 ' + x.length + '편</div></div>'
+        + '<div class="right"><button class="btn btn-s" data-open="' + x[0].post_id + '" data-step4="1">보기 · 고치기</button></div></div>';
+    }).join('') + '</details>' : '';
+  }
+  /* 「2 글 쓰기」의 4단계. 성과를 안 받는 글(연습글 등)에는 그리지 않습니다 */
+  function stStep(p) {
+    var sh = function (cls, chip) {
+      return '<div class="step ' + cls + '" id="step4"><div class="sh"><span class="sn">4</span>성과 내기' + chip + '</div>';
+    };
+    var r = stOf(p.id);
+    if (!r) {
+      /* 아직 안 열린 글 — 여기 날짜는 «안내»일 뿐입니다. 실제로 여는 것은 서버(blog_stats_rows)이고, 그 규칙이 바뀌면 여기도 같이 고치세요 */
+      if (p.is_practice || p.is_lecture || !p.order_deadline || p.order_deadline < '2027-01-01') return '';
+      var from = new Date(Date.parse(p.order_deadline + 'T00:00:00Z') + 14 * 86400000).toISOString().slice(0, 10);
+      var soon = from > A.today();
+      return sh('lock', '<span class="chip">' + (soon ? from + ' 부터' : '아직 잠겨 있습니다') + '</span>')
+        + '<div class="mono">' + (soon ? '주문 마감 2주 뒤인 <b>' + from + '</b>부터 낼 수 있습니다. ' : '글을 올리고 3번에 주소를 넣으시면 열립니다. ')
+        + '조회수 · 공감 · 댓글 수를 적고 화면 캡처를 올리시면 됩니다.</div></div>';
+    }
+    var done = !statWait(r), mates = STROWS.filter(function (x) { return x.order_id === r.order_id; });
+    var at = mates.indexOf(r) + 1, over = r.due_on < A.today();
+    return sh(done ? 'done' : 'now', done ? '<span class="chip c-ok">냈습니다</span>'
+        : '<span class="chip ' + (over ? 'c-wait' : 'c-info') + '">' + (over ? '기한 지남 · 지금도 낼 수 있습니다' : esc(r.due_on) + '까지') + '</span>')
+      + '<div class="mono" style="margin-bottom:10px">' + esc(r.academy_name) + ' · ' + mates.length + '편 중 ' + at + '번째 글'
+      + ' · 낸 글 ' + (mates.length - mates.filter(statWait).length) + '편</div>'
       + (done && !STEDIT[r.post_id]
         ? '<div class="stgot">조회수 <b>' + won(r.views) + '</b> · 공감 <b>' + won(r.likes) + '</b> · 댓글 <b>' + won(r.comments) + '</b>'
           + '<span class="mono">' + A.fdt(r.submitted_at) + ' 냄' + (r.updated_at ? ' · ' + A.fdt(r.updated_at) + ' 고침' : '') + '</span></div>'
           + '<div class="row"><button class="btn btn-s" data-stshots="' + r.post_id + '">캡처 ' + (r.shots || []).length + '장 보기</button>'
           + '<button class="btn btn-s" data-stedit="' + r.post_id + '">고치기</button></div>'
-        : stForm(r)) + '</div>';
+        : '<div class="note"><b>조회수 · 공감 · 댓글 수</b>를 적고, 글 제목과 그 숫자가 보이는 <b>화면 캡처</b>를 올려 주세요.<br>'
+          + '댓글은 화면에 보이는 숫자 그대로 적어 주세요. 내가 단 답글도 포함입니다.<br>'
+          + '<span class="mono">기한이 지나도 낼 수 있고, 원고료와는 상관이 없습니다.</span></div>' + stForm(r))
+      + '</div>';
   }
-  function renderStats() {
-    var box = $('bStatAsk'); if (!box) return;
-    if (A.isRv() || !STROWS.length) { box.innerHTML = ''; return; }
-    var by = {}, keys = [], today = A.today();
-    STROWS.forEach(function (r) { if (!by[r.order_id]) { by[r.order_id] = []; keys.push(r.order_id); } by[r.order_id].push(r); });
-    var html = { now: '', old: '' };
-    keys.forEach(function (k) {
-      var g = by[k], left = g.filter(function (r) { return !r.submitted_at; }).length, due = g[0].due_on;
-      var open = left || g.some(function (r) { return STEDIT[r.post_id]; });
-      var h = '<div class="card stbox"><div class="sth"><div><b style="font-size:15px">' + esc(g[0].academy_name) + '</b>'
-        + '<div class="mono">올린 글 ' + g.length + '편 · 낸 글 ' + (g.length - left) + '편</div></div>'
-        + (left ? (due < today ? '<span class="chip c-wait">기한 지남 · 지금도 낼 수 있습니다</span>'
-                               : '<span class="chip c-info">' + esc(due) + '까지</span>')
-                : '<span class="chip c-ok">모두 냈습니다</span>') + '</div>'
-        + g.map(stCard).join('') + '</div>';
-      html[open ? 'now' : 'old'] += h;
-    });
-    box.innerHTML = '<div class="sec">올린 글 성과 내기</div>'
-      + (html.now ? '<div class="note" style="margin-bottom:12px">글마다 <b>조회수 · 공감 · 댓글 수</b>를 적고, 그 숫자가 보이는 <b>화면 캡처</b>를 올려 주세요.<br>'
-        + '댓글은 화면에 보이는 숫자 그대로 적어 주세요. 내가 단 답글도 포함입니다.<br>'
-        + '<span class="mono">기한이 지나도 낼 수 있고, 원고료와는 상관이 없습니다.</span></div>' + html.now : '')
-      + (html.old ? '<details class="stold"><summary>다 낸 주문 보기</summary>' + html.old + '</details>' : '');
-    lockPreview();
-  }
+  function toStep4() { var el = $('step4'); if (el) el.scrollIntoView({ block: 'center' }); }
   document.addEventListener('input', function (e) {
     var t = e.target.closest && e.target.closest('[data-stin]'); if (!t) return;
     var r = stOf(t.dataset.id); if (r) stDraft(r)[t.dataset.stin] = t.value;
@@ -323,9 +358,17 @@
       }
       await A.rpc('stats_submit', { p_post: r.post_id, p_views: +nums[0], p_likes: +nums[1], p_comments: +nums[2], p_shots: paths });
       delete STDRAFT[r.post_id]; delete STEDIT[r.post_id];
-      A.toast('성과를 냈습니다. 고맙습니다');
-      var me = A.SESSION.user.id, rows = await loadStats(me);
-      if (!PREVIEW && A.ME && A.ME.id === me) { STROWS = rows; renderStats(); }
+      var was = statWait(r), me = A.SESSION.user.id, rows = await loadStats(me);
+      var left = rows.filter(function (x) { return x.order_id === r.order_id && statWait(x); });
+      A.toast(!was ? '고친 성과를 냈습니다' : left.length ? '성과를 냈습니다. 다음 글로 넘어갑니다 (' + left.length + '편 남음)' : '이 업체 글의 성과를 모두 냈습니다. 고맙습니다');
+      if (!PREVIEW && A.ME && A.ME.id === me) {
+        STROWS = rows; renderInbox();
+        /* 올리는 사이 다른 글을 열었으면 그 화면은 건드리지 않습니다 (적던 것이 지워집니다) */
+        if (CUR && CUR.id === r.post_id) {
+          if (was && left.length) CUR = findPost(left[0].post_id) || CUR;
+          renderWork(); toStep4();
+        }
+      }
     } catch (err) {
       A.toast('실패: ' + err.message);
       btn.disabled = false; btn.textContent = r.submitted_at ? '고친 내용 내기' : '이 글 성과 내기';
@@ -339,7 +382,7 @@
     if (t.dataset.stsend) { stSend(r, t); return; }
     delete STDRAFT[r.post_id];
     if (t.dataset.stedit) STEDIT[r.post_id] = 1; else delete STEDIT[r.post_id];
-    renderStats();
+    renderWork(); toStep4();
   });
 
   /* 이수는 「요약을 내고 → 관리자가 통과시킨 것」만 인정합니다.
@@ -399,10 +442,10 @@
     renderNoti();
     renderWants();
     renderTrackSw();
-    renderStats();
+    var stat = RV ? [] : stTodo();
     $('bhWho').textContent = A.ME.name + ' 님, 반갑습니다.';
     $('bStats').innerHTML =
-      s(todo.length, '지금 할 일') + s(monthDone.length, '이번 달 끝낸 ' + W.what)
+      s(todo.length + stat.length, '지금 할 일') + s(monthDone.length, '이번 달 끝낸 ' + W.what)
       + s(A.ME.level + '단계', '내 단계 (' + rateLabel(lv) + ')')
       + s(won(monthDone.reduce(function (a, p) { return a + (p.late_nopay ? 0 : (p.payout_rate || 0)) + (p.kw_bonus || 0); }, 0)), '이번 달 받을 돈 (원)');
 
@@ -454,6 +497,7 @@
           return esc(p.publish_on) + ' · ' + esc(p.keyword || '');
         }).join(' / ') + '</span></div>'
       : '')
+      + stat.join('')
       + (todo.length ? todo.map(function (p) {
       /* 통과된 글은 「원고 마감」이 아니라 「올릴 날」을 보여줘야 합니다 */
       var showDate = (p.status === 'approved' && p.publish_on) ? p.publish_on : p.due_date;
@@ -490,7 +534,8 @@
         + (isFix(p) ? '고쳐 주세요' : (p.status === 'approved' && p.publish_on ? '올릴 날 ' : '') + (showDate || '-'))
         + (d != null ? (d < 0 ? ' 지남' : d === 0 ? ' 오늘' : ' D-' + d) : '') + '</span>'
         + '<button class="btn btn-a btn-s" data-open="' + p.id + '">' + label + '</button></div></div>';
-    }).join('') : A.empty(r.ok ? '지금 맡으신 글이 없습니다. 배정되면 여기에 뜹니다.' : '교육을 마치면 글이 배정됩니다.'));
+    }).join('') : stat.length ? '' : A.empty(r.ok ? '지금 맡으신 글이 없습니다. 배정되면 여기에 뜹니다.' : '교육을 마치면 글이 배정됩니다.'))
+      + stOld();
 
     renderLevelBox(lv);
   }
@@ -929,14 +974,14 @@
   }
 
   function renderWork() {
-    if (!CUR) CUR = MY.filter(function (p) { return WORKST.indexOf(p.status) >= 0; })[0];
+    if (!CUR) CUR = workList()[0];
     if (!CUR) {
       $('bWork').innerHTML = A.empty(A.isRv()
         ? '지금 올리실 리뷰가 없습니다. 배정되면 작업함에 뜹니다.'
         : '지금 쓸 글이 없습니다. 배정되면 작업함에 뜹니다.');
       return;
     }
-    var p = MY.filter(function (x) { return x.id === CUR.id; })[0] || CUR;
+    var p = findPost(CUR.id) || CUR;
     CUR = p;
     if ((p.track || 'blog') === 'review') { renderRvWork(p); return; }
 
@@ -1023,9 +1068,10 @@
        원고를 내면 화면이 통째로 바뀌어 지금 어디까지 왔는지, 주소는 어디에 넣는지
        알 수가 없었습니다. 이제 세 칸이 늘 있고 지금 할 칸만 색이 삽니다. */
     var st = p.status;
-    var sent = ['submitted', 'approved', 'published'].indexOf(st) >= 0;   /* 원고를 냈나 */
-    var okd = ['approved', 'published'].indexOf(st) >= 0;                 /* 통과됐나 */
-    var up = st === 'published';                                          /* 올렸나 */
+    var fin = ['verified', 'paid'].indexOf(st) >= 0;                      /* 확인까지 끝났나 — 성과 낼 때 다시 열립니다 */
+    var up = st === 'published' || fin;                                   /* 올렸나 */
+    var okd = st === 'approved' || up;                                    /* 통과됐나 */
+    var sent = st === 'submitted' || okd;                                 /* 원고를 냈나 */
 
     /* ① 원고 내기 */
     var s1 = sent
@@ -1034,8 +1080,8 @@
         + (p.content_url
           ? '<a class="btn btn-s" href="' + esc(p.content_url) + '" target="_blank" rel="noopener">'
             + '낸 원고 열어보기 ↗</a>' : '')
-        + '<div class="mono" style="margin-top:8px">고칠 것이 있으면 담당자가 '
-        + '돌려보내 드립니다. 그때 다시 열립니다.</div></div>'
+        + (fin ? '' : '<div class="mono" style="margin-top:8px">고칠 것이 있으면 담당자가 '
+        + '돌려보내 드립니다. 그때 다시 열립니다.</div>') + '</div>'
       : '<div class="step now"><div class="sh"><span class="sn">1</span>원고 내기</div>'
         + '<label class="f">구글 문서 링크</label>'
         + '<input class="inp" id="docUrl" value="' + esc(p.content_url || '') + '" placeholder="https://docs.google.com/…">'
@@ -1076,7 +1122,7 @@
         : okd
           ? '<div class="step ok"><div class="sh"><span class="sn">2</span>검수'
             + '<span class="chip c-ok">통과</span></div>'
-            + '<div class="mono">원고가 통과됐습니다. 이제 아래 3번으로 가시면 됩니다.</div></div>'
+            + '<div class="mono">원고가 통과됐습니다.' + (up ? '' : ' 이제 아래 3번으로 가시면 됩니다.') + '</div></div>'
           : '<div class="step lock"><div class="sh"><span class="sn">2</span>검수</div>'
             + '<div class="mono">원고를 내시면 담당자가 읽습니다.</div></div>';
 
@@ -1129,7 +1175,7 @@
         ? '<div class="row" style="margin-top:10px">'
           + '<a class="btn btn-s" href="' + esc(p.published_url || '') + '" target="_blank" rel="noopener">'
           + '올린 글 열어보기 ↗</a>'
-          + '<span class="mono">담당자가 검색 순위를 확인하면 정산에 잡힙니다</span></div>'
+          + '<span class="mono">' + (fin ? '담당자 확인까지 끝났습니다' : '담당자가 검색 순위를 확인하면 정산에 잡힙니다') + '</span></div>'
         : canPub
           ? '<div class="mono" style="margin-top:5px">'
             + '내 블로그에서 그 글을 열어 주소창의 주소를 그대로 복사해 오시면 됩니다.</div>'
@@ -1143,29 +1189,34 @@
               + '이미 올라간 글을 내려야 합니다.</div>')
       + '</div>'
       + (up || canPub
-        ? '<div class="note warn" style="margin-top:14px"><b>올린 글은 1년 동안 지우지 말아 주세요.</b> '
+        ? '<div class="note warn" style="margin:14px 0"><b>올린 글은 1년 동안 지우지 말아 주세요.</b> '
           + '업체가 그 기간만큼 값을 치렀기 때문에 중간에 지우면 정산을 되돌려야 합니다.</div>'
         : '');
 
-    var act = '<div class="sec">여기까지 오면 끝납니다</div>' + s1 + s2 + s3;
+    var act = '<div class="sec">여기까지 오면 끝납니다</div>' + s1 + s2 + s3 + stStep(p);
 
-    var pick = MY.filter(function (x) { return WORKST.indexOf(x.status) >= 0; });
+    var pick = workList();
+    if (pick.indexOf(p) < 0) pick.push(p);
     var picker = pick.length > 1 ? '<div class="row" style="margin-bottom:14px">'
       + '<label class="f" style="margin:0">쓸 글 고르기</label>'
       + '<select class="inp" id="workPick" style="width:auto;flex:1;min-width:200px">'
       + pick.map(function (x) {
         return '<option value="' + x.id + '"' + (x.id === p.id ? ' selected' : '') + '>'
-          + (x.is_practice ? '[연습] ' : '') + esc(x.keyword || '') + ' (' + (A.ST[x.status] ? A.ST[x.status][0] : x.status) + ')</option>';
+          + (x.is_practice ? '[연습] ' : '') + esc(x.keyword || '') + ' (' + (stOf(x.id) ? (statWait(stOf(x.id)) ? '성과 내기' : '성과 냄') : A.ST[x.status] ? A.ST[x.status][0] : x.status) + ')</option>';
       }).join('') + '</select></div>' : '';
 
     /* 원고가 통과된 뒤에는 「올린 글 주소 넣기」가 맨 위에 옵니다.
        예전에는 긴 작성 가이드 아래에 묻혀 있어서 못 찾으셨습니다. */
-    $('bWork').innerHTML = picker + head + (sent || st === 'rework'
+    /* 성과를 내는 글은 다 쓴 글이라 글 정보를 접어 둡니다 */
+    $('bWork').innerHTML = stOf(p.id)
+      ? picker + '<h3 style="font-size:16.5px">' + esc(p.keyword || '') + '</h3><div class="mono" style="margin-top:3px">' + esc(p.academy_name) + '</div>'
+        + act + '<details class="foldguide"><summary>글 정보 · 글 쓰는 법 다시 보기</summary>' + head + form + '</details>'
+      : picker + head + (sent || st === 'rework'
       ? act + '<details class="foldguide"><summary>글 쓰는 법 다시 보기</summary>' + form + '</details>'
       : form + act);
 
     if ($('workPick')) $('workPick').onchange = function () {
-      CUR = MY.filter(function (x) { return x.id === this.value; }.bind(this))[0]; renderWork();
+      CUR = findPost(this.value); renderWork();
     };
     if ($('btnCopyAi')) $('btnCopyAi').onclick = function () {
       navigator.clipboard.writeText(aiText(p)).then(function () { A.toast('AI에 넣을 내용을 복사했습니다'); },
@@ -1829,9 +1880,12 @@
 
   document.addEventListener('click', async function (e) {
     var t = e.target.closest('[data-open]');
-    if (t && !A.IS_ADMIN) {
-      CUR = MY.filter(function (x) { return x.id === t.dataset.open; })[0];
-      renderWork(); A.show('b-work'); return;
+    /* 관리자가 «내 블로거 화면»에서 누를 때도 열립니다 — 예전엔 관리자면 무조건 막혀 단추가 안 눌렸습니다 (2027-01-02) */
+    if (t && (!A.IS_ADMIN || A.SELF_BLOG)) {
+      CUR = findPost(t.dataset.open);
+      renderWork(); A.show('b-work');
+      if (t.dataset.step4) toStep4();
+      return;
     }
     var g = e.target.closest('[data-getpics]');
     if (g) {
