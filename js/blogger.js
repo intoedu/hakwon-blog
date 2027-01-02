@@ -237,11 +237,12 @@
   }
 
   /* ══ 올린 글 성과 내기 (2027-01-01 · 나-0101-4 · 블로그-1221-2) ══
-     주문 마감 2주 뒤부터, 그 주문에서 내가 올린 글마다 조회수 · 공감 · 댓글 수와 화면 캡처를 냅니다.
+     주문 마감 11일 뒤부터(고객 보고가 마감 2주 뒤라 그 전에 모읍니다 · 1/2 결정), 그 주문에서 내가 올린 글마다 조회수 · 공감 · 댓글 수와 화면 캡처를 냅니다.
      🔴 어떤 글이 열리는지는 서버(blog_stats_rows)만 정합니다 — 여기서 날짜를 다시 세지 마세요.
      기한이 지나도 낼 수 있고, 낸 뒤에도 고칠 수 있습니다(고친 때가 남습니다). 원고료와는 상관없습니다.
      ⭐ 2027-01-02 — 내는 곳은 「2 글 쓰기」의 4단계입니다. 내 작업함 「할 일」에는 업체마다 한 줄만 뜹니다. */
   var STROWS = [], STDRAFT = {}, STEDIT = {};
+  var BPICS = [];   /* 지금 펼쳐 둔 받은 사진 */
   async function loadStats(id) {
     try { return await A.rpc('blogger_stats_list', { p_blogger: id }) || []; }
     catch (e) { console.warn('성과', e.message); return []; }
@@ -305,10 +306,10 @@
     if (!r) {
       /* 아직 안 열린 글 — 여기 날짜는 «안내»일 뿐입니다. 실제로 여는 것은 서버(blog_stats_rows)이고, 그 규칙이 바뀌면 여기도 같이 고치세요 */
       if (p.is_practice || p.is_lecture || !p.order_deadline || p.order_deadline < '2027-01-01') return '';
-      var from = new Date(Date.parse(p.order_deadline + 'T00:00:00Z') + 14 * 86400000).toISOString().slice(0, 10);
+      var from = new Date(Date.parse(p.order_deadline + 'T00:00:00Z') + 11 * 86400000).toISOString().slice(0, 10);
       var soon = from > A.today();
       return sh('lock', '<span class="chip">' + (soon ? from + ' 부터' : '아직 잠겨 있습니다') + '</span>')
-        + '<div class="mono">' + (soon ? '주문 마감 2주 뒤인 <b>' + from + '</b>부터 낼 수 있습니다. ' : '글을 올리고 3번에 주소를 넣으시면 열립니다. ')
+        + '<div class="mono">' + (soon ? '주문 마감 11일 뒤인 <b>' + from + '</b>부터 낼 수 있습니다. ' : '글을 올리고 3번에 주소를 넣으시면 열립니다. ')
         + '조회수 · 공감 · 댓글 수를 적고 화면 캡처를 올리시면 됩니다.</div></div>';
     }
     var done = !statWait(r), mates = STROWS.filter(function (x) { return x.order_id === r.order_id; });
@@ -1887,6 +1888,12 @@
       if (t.dataset.step4) toStep4();
       return;
     }
+    var bp = e.target.closest('[data-bpic]');
+    if (bp) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;   /* 누른 채 누르면 예전처럼 새 창 */
+      e.preventDefault();
+      A.photoViewer(BPICS, Number(bp.dataset.bpic)); return;
+    }
     var g = e.target.closest('[data-getpics]');
     if (g) {
       var post = MY.filter(function (x) { return x.id === g.dataset.getpics; })[0];
@@ -1898,21 +1905,25 @@
       if (r.error) { A.toast('사진을 불러오지 못했습니다: ' + r.error.message); return; }
       var box = A.$('picBox');
       var gtags = post.photo_tags || {};
-      box.innerHTML = '<div class="row" style="gap:10px">'
-        + r.data.map(function (x, i) {
-          if (!x.signedUrl) return '';
-          /* 누운 사진은 여기서도 돌려 보여줍니다 (받으시면 파일 자체가 바로 서 있습니다) */
-          var rot = (gtags[paths[i]] || {}).r || 0;
-          return '<a href="' + x.signedUrl + '" target="_blank" rel="noopener" '
-            + 'style="display:block;width:96px"><img src="' + x.signedUrl
-            + '" style="width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--line)'
-            + (rot ? ';transform:rotate(' + rot + 'deg)' : '') + '">'
-            + '<span class="mono">' + (i + 1) + '번'
-            + ((gtags[paths[i]] || {}).t === '영수증' ? ' · 영수증'
-               : i === 0 ? ' · 첫 사진' : '') + '</span></a>';
+      /* 누르면 새 창 대신 그 자리에서 넘겨 봅니다 (2027-01-02 · core.js photoViewer). 번호는 안 붙입니다 —
+         글에 꼭 그 순서로 넣는 것이 아니라서요. 누운 사진은 rot 로 바로 세웁니다 (받으시면 파일 자체가 서 있습니다) */
+      BPICS = [];
+      r.data.forEach(function (x, i) {
+        if (!x.signedUrl) return;
+        var t = gtags[paths[i]] || {};
+        BPICS.push({ url: x.signedUrl, rot: t.r || 0, when: t.t === '영수증' ? '영수증' : i === 0 ? '첫 사진' : '' });
+      });
+      box.innerHTML = '<div class="row" style="gap:10px;align-items:flex-start">'
+        + BPICS.map(function (x, i) {
+          return '<a href="' + esc(x.url) + '" target="_blank" rel="noopener" data-bpic="' + i + '" '
+            + 'style="display:block;width:96px"><img src="' + esc(x.url) + '" alt="받은 사진"'
+            + ' style="width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--line)'
+            + (x.rot ? ';transform:rotate(' + x.rot + 'deg)' : '') + '">'
+            + (x.when ? '<span class="mono">' + x.when + '</span>' : '') + '</a>';
         }).join('') + '</div>'
-        + '<div class="mono" style="margin-top:8px">한 장씩 받으시려면 사진을 누르세요. '
-        + '<b>한번에 받으시려면 위의 [<i class="ic i-download"></i> 한번에 받기]</b>가 편합니다. 링크는 1시간 동안 유효합니다.</div>';
+        + '<div class="mono" style="margin-top:8px">사진을 누르면 크게 열리고, 옆으로 넘겨 보실 수 있습니다. '
+        + '한 장만 받으시려면 크게 연 뒤 위의 <b>[원본 새 창]</b>을, 모두 받으시려면 '
+        + '<b>[<i class="ic i-download"></i> 한번에 받기]</b>를 눌러 주세요. 1시간이 지나 안 열리면 사진 보기를 다시 눌러 주세요.</div>';
       return;
     }
 

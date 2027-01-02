@@ -5865,7 +5865,7 @@
     });
     if (!rows.length) {
       box.innerHTML = A.empty(PSTATS.length ? '고른 조건에 맞는 글이 없습니다.'
-        : '아직 성과를 받는 주문이 없습니다. 2027년 1월 1일 뒤에 마감하는 주문부터, 마감 2주 뒤에 열립니다.');
+        : '아직 성과를 받는 주문이 없습니다. 2027년 1월 1일 뒤에 마감하는 주문부터, 마감 11일 뒤에 열립니다.');
       return;
     }
     var by = {}, keys = [];
@@ -5900,7 +5900,7 @@
   function renderLecture() {
     var box = $('lecBox'); if (!box) return;
     if (!LECTURE.length || !A.IS_OWNER || (A.TRACK || 'blog') === 'review') { box.innerHTML = ''; return; }
-    var o = LECTURE[0], day = new Date(Date.parse(o.deadline + 'T00:00:00Z') + 15 * 86400000).toISOString().slice(0, 10);
+    var o = LECTURE[0], day = new Date(Date.parse(o.deadline + 'T00:00:00Z') + 12 * 86400000).toISOString().slice(0, 10);
     box.innerHTML = '<div class="card" style="margin-top:22px;border-style:dashed"><b>강의용 주문</b> <span class="chip c-info">교육에서 보여 주는 가짜 주문</span>'
       + '<p class="mono" style="margin:8px 0">' + esc(o.academy_name) + ' · ' + o.total_qty + '편 · 글을 맡은 계정의 블로거 화면 「할 일」과 「글 쓰기」 4단계(성과 내기)에만 보입니다. '
       + '알림톡 · 정산 · 통계 · 고객 화면에는 나가지 않습니다.</p>'
@@ -5937,7 +5937,7 @@
     var hint = $('pgViewHint');
     if (hint) hint.textContent = PG_VIEW === 'cal' ? PG_CALSUM
       : PG_VIEW === 'log' ? '업체 · 공동체 · 검색은 걸리고, 위 상태 칩은 이 보기에 안 걸립니다'
-      : PG_VIEW === 'stat' ? '주문 마감 2주 뒤부터 블로거가 냅니다 · 위 상태 칩은 이 보기에 안 걸립니다' : '';
+      : PG_VIEW === 'stat' ? '주문 마감 11일 뒤부터 블로거가 냅니다 · 위 상태 칩은 이 보기에 안 걸립니다' : '';
   }
   $('pgOrder').onchange = renderProgress;
   $('pgStatus').addEventListener('change', renderProgress);
